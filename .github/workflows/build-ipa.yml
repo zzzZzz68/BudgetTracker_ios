@@ -1,0 +1,48 @@
+name: Build TrollStore IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode Project
+        working-directory: BudgetTracker
+        run: xcodegen generate
+
+      - name: Build Unsigned App
+        working-directory: BudgetTracker
+        run: |
+          xcodebuild \
+            -project BudgetTracker.xcodeproj \
+            -scheme BudgetTracker \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package IPA for TrollStore
+        working-directory: BudgetTracker
+        run: |
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/BudgetTracker.app Payload/
+          zip -r BudgetTracker.ipa Payload
+          rm -rf Payload
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BudgetTracker-TrollStore-IPA
+          path: BudgetTracker/BudgetTracker.ipa

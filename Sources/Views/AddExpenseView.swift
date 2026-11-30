@@ -89,7 +89,7 @@ struct AddExpenseView: View {
                     Button("保存") {
                         save()
                     }
-                    .fontWeight(.semibold)
+                    .font(.body.weight(.semibold))
                 }
             }
             .alert("请输入有效金额", isPresented: $showValidationError) {

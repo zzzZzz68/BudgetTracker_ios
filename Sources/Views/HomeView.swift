@@ -95,7 +95,7 @@ struct HomeView: View {
                                     Text(DateHelper.dayHeader(for: group.day))
                                     Spacer()
                                     Text(String(format: "-¥%.2f", group.total))
-                                        .fontWeight(.medium)
+                                        .font(.caption.weight(.medium))
                                 }
                                 .font(.caption)
                                 .foregroundStyle(.secondary)

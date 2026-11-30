@@ -6,6 +6,7 @@ struct SettingsView: View {
 
     @State private var defaultBudgetText: String = ""
     @State private var customMonthBudgetText: String = ""
+    @State private var categoryManageType: TransactionType = .expense
     @State private var newCategoryName: String = ""
     @State private var selectedIcon: String = "tag.fill"
     @State private var selectedColor: String = "#007AFF"
@@ -15,19 +16,24 @@ struct SettingsView: View {
 
     private let availableIcons = [
         "tag.fill", "cup.and.saucer.fill", "car.fill", "gift.fill",
-        "book.fill", "airplane", "pawprint.fill", "wrench.and.screwdriver.fill"
+        "book.fill", "airplane", "pawprint.fill", "wrench.and.screwdriver.fill",
+        "briefcase.fill", "banknote.fill"
     ]
 
     private let availableColors = [
         "#007AFF", "#FF9500", "#34C759", "#AF52DE", "#FF2D55", "#5856D6", "#FF3B30", "#8E8E93"
     ]
 
+    private var managedCategories: [ExpenseCategory] {
+        store.categories(for: categoryManageType)
+    }
+
     var body: some View {
         NavigationView {
             Form {
                 Section {
                     HStack {
-                        Text("默认月度预算 (¥)")
+                        Text("默认月度基础预算 (¥)")
                         Spacer()
                         TextField("3000", text: $defaultBudgetText)
                             .keyboardType(.decimalPad)
@@ -44,12 +50,12 @@ struct SettingsView: View {
                 } header: {
                     Text("全局预算设置")
                 } footer: {
-                    Text("每个自然月默认使用的花费上限。")
+                    Text("每个自然月默认使用的基础花费上限（入账追加额度会在此基础上累加）。")
                 }
 
                 Section {
                     HStack {
-                        Text("\(DateHelper.displayMonth(for: selectedMonth)) 专属预算")
+                        Text("\(DateHelper.displayMonth(for: selectedMonth)) 基础预算")
                         Spacer()
                         TextField("跟随默认", text: $customMonthBudgetText)
                             .keyboardType(.decimalPad)
@@ -76,7 +82,7 @@ struct SettingsView: View {
                 } header: {
                     Text("单月预算覆盖")
                 } footer: {
-                    Text("仅调整当前选中月份的预算，不影响其他月份。")
+                    Text("仅调整当前选中月份的基础预算，不影响其他月份。")
                 }
 
                 Section {
@@ -97,12 +103,37 @@ struct SettingsView: View {
                             step: 0.05
                         )
                     }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("默认入账计入月额度比例")
+                            Spacer()
+                            Text("\(Int((store.settings.defaultIncomeContributionRatio * 100).rounded()))%")
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                        Slider(
+                            value: Binding(
+                                get: { store.settings.defaultIncomeContributionRatio },
+                                set: { store.setDefaultIncomeContributionRatio($0) }
+                            ),
+                            in: 0.0...1.0,
+                            step: 0.05
+                        )
+                    }
                 } header: {
-                    Text("预警设置")
+                    Text("预警与入账默认设置")
                 }
 
-                Section("消费分类管理") {
-                    ForEach(store.categories) { cat in
+                Section("收支分类管理") {
+                    Picker("分类类型", selection: $categoryManageType) {
+                        ForEach(TransactionType.allCases, id: \.self) { type in
+                            Text("\(type.title)分类").tag(type)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+
+                    ForEach(managedCategories) { cat in
                         HStack {
                             Image(systemName: cat.iconName)
                                 .foregroundStyle(Color(hex: cat.colorHex))
@@ -110,7 +141,7 @@ struct SettingsView: View {
                             Text(cat.name)
                         }
                         .swipeActions(edge: .trailing) {
-                            if store.categories.count > 1 {
+                            if managedCategories.count > 1 {
                                 Button(role: .destructive) {
                                     store.deleteCategory(cat)
                                 } label: {
@@ -121,7 +152,7 @@ struct SettingsView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 10) {
-                        TextField("新增分类名称", text: $newCategoryName)
+                        TextField("新增\(categoryManageType.title)分类名称", text: $newCategoryName)
 
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 12) {
@@ -155,7 +186,12 @@ struct SettingsView: View {
                         }
 
                         Button("添加分类") {
-                            store.addCategory(name: newCategoryName, iconName: selectedIcon, colorHex: selectedColor)
+                            store.addCategory(
+                                name: newCategoryName,
+                                iconName: selectedIcon,
+                                colorHex: selectedColor,
+                                type: categoryManageType
+                            )
                             newCategoryName = ""
                         }
                         .disabled(newCategoryName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -205,7 +241,7 @@ struct SettingsView: View {
     private func syncFields() {
         defaultBudgetText = String(format: "%.0f", store.settings.defaultMonthlyLimit)
         if store.hasCustomBudget(for: selectedMonth) {
-            customMonthBudgetText = String(format: "%.0f", store.budgetLimit(for: selectedMonth))
+            customMonthBudgetText = String(format: "%.0f", store.baseBudgetLimit(for: selectedMonth))
         } else {
             customMonthBudgetText = ""
         }

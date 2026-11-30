@@ -4,12 +4,22 @@ struct StatsView: View {
     @EnvironmentObject private var store: BudgetStore
     @Binding var selectedMonth: Date
 
+    @State private var selectedType: TransactionType = .expense
+
     private var breakdown: [(category: ExpenseCategory, amount: Double, ratio: Double)] {
-        store.categoryBreakdown(in: selectedMonth)
+        store.categoryBreakdown(in: selectedMonth, type: selectedType)
     }
 
     private var totalSpent: Double {
         store.totalSpent(in: selectedMonth)
+    }
+
+    private var totalIncome: Double {
+        store.totalIncome(in: selectedMonth)
+    }
+
+    private var netBalance: Double {
+        totalIncome - totalSpent
     }
 
     private var budgetLimit: Double {
@@ -20,32 +30,67 @@ struct StatsView: View {
         NavigationView {
             List {
                 Section {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("本月总支出")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Text(String(format: "¥%.2f", totalSpent))
-                                .font(.title.bold().monospacedDigit())
-                        }
-                        Spacer()
-                        if budgetLimit > 0 {
-                            VStack(alignment: .trailing, spacing: 4) {
-                                Text("预算使用率")
+                    VStack(spacing: 12) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("本月总支出")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
-                                Text(String(format: "%.1f%%", (totalSpent / budgetLimit) * 100))
+                                Text(String(format: "¥%.2f", totalSpent))
+                                    .font(.title2.bold().monospacedDigit())
+                            }
+                            Spacer()
+                            VStack(alignment: .trailing, spacing: 4) {
+                                Text("本月总入账")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Text(String(format: "+¥%.2f", totalIncome))
+                                    .font(.title2.bold().monospacedDigit())
+                                    .foregroundColor(.green)
+                            }
+                        }
+
+                        Divider()
+
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("本月净结余")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Text(String(format: "%@¥%.2f", netBalance >= 0 ? "+" : "-", abs(netBalance)))
                                     .font(.headline.monospacedDigit())
-                                    .foregroundStyle(totalSpent > budgetLimit ? .red : .primary)
+                                    .foregroundColor(netBalance >= 0 ? .green : .red)
+                            }
+                            Spacer()
+                            if budgetLimit > 0 {
+                                VStack(alignment: .trailing, spacing: 2) {
+                                    Text("有效预算使用率")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    Text(String(format: "%.1f%%", (totalSpent / budgetLimit) * 100))
+                                        .font(.headline.monospacedDigit())
+                                        .foregroundStyle(totalSpent > budgetLimit ? .red : .primary)
+                                }
                             }
                         }
                     }
                     .padding(.vertical, 6)
                 }
 
-                Section("分类支出排行") {
+                Section {
+                    Picker("统计类型", selection: $selectedType) {
+                        ForEach(TransactionType.allCases, id: \.self) { type in
+                            Text("\(type.title)排行").tag(type)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                }
+
+                Section("\(selectedType.title)分类排行") {
                     if breakdown.isEmpty {
-                        Text("本月暂无消费记录")
+                        Text("本月暂无\(selectedType.title)记录")
                             .foregroundStyle(.secondary)
                             .padding(.vertical, 12)
                     } else {

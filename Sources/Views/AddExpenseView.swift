@@ -4,19 +4,24 @@ struct AddExpenseView: View {
     @EnvironmentObject private var store: BudgetStore
     @Environment(\.dismiss) private var dismiss
 
-    let editingRecord: ExpenseRecord?
+    let editingRecord: TransactionRecord?
 
+    @State private var transactionType: TransactionType = .expense
     @State private var amountText: String = ""
     @State private var selectedCategoryId: String = ""
+    @State private var contributionRatio: Double = 0.0
     @State private var date: Date = Date()
     @State private var note: String = ""
     @State private var showValidationError = false
+    @State private var didApplyDefaultRatio = false
 
-    init(editingRecord: ExpenseRecord? = nil, defaultDate: Date = Date()) {
+    init(editingRecord: TransactionRecord? = nil, defaultDate: Date = Date()) {
         self.editingRecord = editingRecord
         if let record = editingRecord {
+            _transactionType = State(initialValue: record.type)
             _amountText = State(initialValue: String(format: "%.2f", record.amount))
             _selectedCategoryId = State(initialValue: record.categoryId)
+            _contributionRatio = State(initialValue: record.budgetContributionRatio ?? 0.0)
             _date = State(initialValue: record.date)
             _note = State(initialValue: record.note)
         } else {
@@ -28,9 +33,34 @@ struct AddExpenseView: View {
         GridItem(.adaptive(minimum: 72), spacing: 12)
     ]
 
+    private let presetRatios: [Double] = [0.0, 0.2, 0.5, 1.0]
+
+    private var filteredCategories: [ExpenseCategory] {
+        store.categories(for: transactionType)
+    }
+
+    private var parsedAmount: Double {
+        let normalized = amountText.replacingOccurrences(of: ",", with: ".")
+        return max(0, Double(normalized) ?? 0)
+    }
+
     var body: some View {
         NavigationView {
             Form {
+                Section {
+                    Picker("账单类型", selection: $transactionType) {
+                        ForEach(TransactionType.allCases, id: \.self) { type in
+                            Text(type.title).tag(type)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: transactionType) { _ in
+                        if !filteredCategories.contains(where: { $0.id == selectedCategoryId }) {
+                            selectedCategoryId = filteredCategories.first?.id ?? ""
+                        }
+                    }
+                }
+
                 Section("金额") {
                     HStack {
                         Text("¥")
@@ -43,9 +73,52 @@ struct AddExpenseView: View {
                     .padding(.vertical, 4)
                 }
 
+                if transactionType == .income {
+                    Section {
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack {
+                                Text("计入月额度比例")
+                                Spacer()
+                                Text("\(Int((contributionRatio * 100).rounded()))%")
+                                    .font(.headline.monospacedDigit())
+                                    .foregroundColor(.accentColor)
+                            }
+
+                            Slider(value: $contributionRatio, in: 0...1, step: 0.05)
+
+                            HStack(spacing: 8) {
+                                ForEach(presetRatios, id: \.self) { preset in
+                                    let isSelected = abs(contributionRatio - preset) < 0.01
+                                    Button {
+                                        contributionRatio = preset
+                                    } label: {
+                                        Text("\(Int(preset * 100))%")
+                                            .font(.caption.weight(.medium))
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 6)
+                                            .background(isSelected ? Color.accentColor : Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+                                            .foregroundStyle(isSelected ? .white : .primary)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+
+                            if parsedAmount > 0 {
+                                let added = (parsedAmount * contributionRatio * 100).rounded() / 100
+                                Text(String(format: "将为本月额度增加 ¥%.2f（其余 ¥%.2f 不计入可花额度）", added, max(0, parsedAmount - added)))
+                                    .font(.caption)
+                                    .foregroundColor(added > 0 ? .green : .secondary)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    } header: {
+                        Text("月额度追加设置")
+                    }
+                }
+
                 Section("分类") {
                     LazyVGrid(columns: columns, spacing: 12) {
-                        ForEach(store.categories) { cat in
+                        ForEach(filteredCategories) { cat in
                             let isSelected = activeCategoryId == cat.id
                             Button {
                                 selectedCategoryId = cat.id
@@ -73,12 +146,18 @@ struct AddExpenseView: View {
                 }
 
                 Section("时间与备注") {
-                    DatePicker("消费时间", selection: $date, displayedComponents: [.date, .hourAndMinute])
-                    TextField("备注（选填，如：午饭、地铁）", text: $note)
+                    DatePicker("时间", selection: $date, displayedComponents: [.date, .hourAndMinute])
+                    TextField("备注（选填）", text: $note)
                 }
             }
             .navigationTitle(editingRecord == nil ? "记一笔" : "编辑账单")
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                if editingRecord == nil && !didApplyDefaultRatio {
+                    contributionRatio = store.settings.defaultIncomeContributionRatio
+                    didApplyDefaultRatio = true
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") {
@@ -102,10 +181,10 @@ struct AddExpenseView: View {
     }
 
     private var activeCategoryId: String {
-        if !selectedCategoryId.isEmpty {
+        if filteredCategories.contains(where: { $0.id == selectedCategoryId }) {
             return selectedCategoryId
         }
-        return store.categories.first?.id ?? "other"
+        return filteredCategories.first?.id ?? (transactionType == .income ? "income_other" : "other")
     }
 
     private func save() {
@@ -115,17 +194,22 @@ struct AddExpenseView: View {
             return
         }
         let rounded = (value * 100).rounded() / 100
+        let ratioToSave: Double? = transactionType == .income ? contributionRatio : nil
 
         if var existing = editingRecord {
+            existing.type = transactionType
             existing.amount = rounded
             existing.categoryId = activeCategoryId
+            existing.budgetContributionRatio = ratioToSave
             existing.date = date
             existing.note = note.trimmingCharacters(in: .whitespacesAndNewlines)
-            store.updateExpense(existing)
+            store.updateTransaction(existing)
         } else {
-            store.addExpense(
+            store.addTransaction(
+                type: transactionType,
                 amount: rounded,
                 categoryId: activeCategoryId,
+                budgetContributionRatio: ratioToSave,
                 date: date,
                 note: note
             )

@@ -7,7 +7,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-latest
 
     steps:
       - name: Checkout repository
@@ -17,11 +17,9 @@ jobs:
         run: brew install xcodegen
 
       - name: Generate Xcode Project
-        working-directory: BudgetTracker
         run: xcodegen generate
 
       - name: Build Unsigned App
-        working-directory: BudgetTracker
         run: |
           xcodebuild \
             -project BudgetTracker.xcodeproj \
@@ -34,7 +32,6 @@ jobs:
             CODE_SIGNING_ALLOWED=NO
 
       - name: Package IPA for TrollStore
-        working-directory: BudgetTracker
         run: |
           mkdir -p Payload
           cp -r build/Build/Products/Release-iphoneos/BudgetTracker.app Payload/
@@ -45,4 +42,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: BudgetTracker-TrollStore-IPA
-          path: BudgetTracker/BudgetTracker.ipa
+          path: BudgetTracker.ipa

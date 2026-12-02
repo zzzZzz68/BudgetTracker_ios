@@ -7,6 +7,8 @@ struct StatsView: View {
     @State private var selectedType: TransactionType = .expense
     @State private var inspectedDay: Int? = nil
 
+    private var t: ThemePalette { store.theme }
+
     private var breakdown: [(category: ExpenseCategory, amount: Double, ratio: Double)] {
         store.categoryBreakdown(in: selectedMonth, type: selectedType)
     }
@@ -47,28 +49,53 @@ struct StatsView: View {
         store.dailyExpenseTotals(in: selectedMonth)
     }
 
+    private var donutSegments: [(id: String, start: CGFloat, end: CGFloat, color: Color)] {
+        var cursor: CGFloat = 0
+        return breakdown.enumerated().map { idx, item in
+            let start = cursor
+            let delta = CGFloat(item.ratio)
+            cursor += delta
+            let color = t.ringPalette[idx % t.ringPalette.count]
+            return (id: item.category.id, start: start, end: min(1.0, cursor), color: color)
+        }
+    }
+
     var body: some View {
         NavigationView {
             List {
+                // 核心收支指标卡
                 Section {
                     VStack(spacing: 12) {
                         HStack {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("本月总支出")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                Text("月支出")
+                                    .font(.caption2)
+                                    .foregroundColor(t.textMuted)
                                 Text(store.displayAmount(totalSpent))
-                                    .font(.title2.bold().monospacedDigit())
+                                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                                    .foregroundColor(t.textPrimary)
                             }
-                            Spacer()
-                            VStack(alignment: .trailing, spacing: 4) {
-                                Text("本月总入账")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("月入账")
+                                    .font(.caption2)
+                                    .foregroundColor(t.textMuted)
                                 Text(store.displayAmount(totalIncome, showPositiveSign: true))
-                                    .font(.title2.bold().monospacedDigit())
-                                    .foregroundColor(.green)
+                                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                                    .foregroundColor(t.positive)
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                            VStack(alignment: .trailing, spacing: 4) {
+                                Text("日均支出")
+                                    .font(.caption2)
+                                    .foregroundColor(t.textMuted)
+                                Text(store.displayAmount(avgDailyExpense))
+                                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                                    .foregroundColor(t.textPrimary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .trailing)
                         }
 
                         Divider()
@@ -76,75 +103,134 @@ struct StatsView: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("本月净结余")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .font(.caption2)
+                                    .foregroundColor(t.textMuted)
                                 Text(store.displayAmount(netBalance, showPositiveSign: netBalance >= 0, showNegativeSign: netBalance < 0))
-                                    .font(.headline.monospacedDigit())
-                                    .foregroundColor(netBalance >= 0 ? .green : .red)
+                                    .font(.subheadline.weight(.medium).monospacedDigit())
+                                    .foregroundColor(netBalance >= 0 ? t.positive : t.danger)
                             }
                             Spacer()
-                            VStack(alignment: .trailing, spacing: 2) {
-                                Text("日均支出")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                Text(store.displayAmount(avgDailyExpense))
-                                    .font(.headline.monospacedDigit())
+                            if effectiveBudget > 0 {
+                                VStack(alignment: .trailing, spacing: 2) {
+                                    Text("有效预算构成")
+                                        .font(.caption2)
+                                        .foregroundColor(t.textMuted)
+                                    Text("基础 \(store.displayIntegerAmount(baseBudget)) + 追加 \(store.displayIntegerAmount(incomeAddition))")
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundColor(t.textSecondary)
+                                }
                             }
                         }
 
-                        if effectiveBudget > 0 || maxExpense != nil {
+                        if let maxItem = maxExpense {
                             Divider()
-
+                            let cat = store.category(for: maxItem.categoryId, fallbackType: .expense)
                             HStack {
-                                if effectiveBudget > 0 {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("有效预算构成")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                        Text("基础 \(store.displayIntegerAmount(baseBudget)) + 追加 \(store.displayIntegerAmount(incomeAddition))")
-                                            .font(.caption.weight(.medium).monospacedDigit())
-                                    }
-                                }
+                                Text("最大单笔支出")
+                                    .font(.caption2)
+                                    .foregroundColor(t.textMuted)
                                 Spacer()
-                                if let maxItem = maxExpense {
-                                    let cat = store.category(for: maxItem.categoryId, fallbackType: .expense)
-                                    VStack(alignment: .trailing, spacing: 2) {
-                                        Text("最大单笔")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                        Text("\(cat.name) \(store.displayAmount(maxItem.amount))")
-                                            .font(.caption.weight(.medium).monospacedDigit())
-                                    }
-                                }
+                                Text("\(cat.name) · \(store.displayAmount(maxItem.amount))")
+                                    .font(.caption.weight(.medium).monospacedDigit())
+                                    .foregroundColor(t.textSecondary)
                             }
                         }
                     }
                     .padding(.vertical, 6)
+                    .listRowBackground(t.card)
                 }
 
+                // 分类环形占比图
+                Section {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Text("分类占比总览")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundColor(t.textPrimary)
+                            Spacer()
+                            Picker("统计类型", selection: $selectedType) {
+                                ForEach(TransactionType.allCases, id: \.self) { type in
+                                    Text(type.title).tag(type)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                            .frame(width: 120)
+                        }
+
+                        if breakdown.isEmpty {
+                            Text("本月暂无\(selectedType.title)数据")
+                                .font(.caption)
+                                .foregroundColor(t.textMuted)
+                                .frame(maxWidth: .infinity, minHeight: 80)
+                        } else {
+                            HStack(spacing: 18) {
+                                ZStack {
+                                    Circle()
+                                        .stroke(t.inputBackground, lineWidth: 9)
+
+                                    ForEach(donutSegments, id: \.id) { seg in
+                                        let gap = breakdown.count > 1 ? 0.006 : 0.0
+                                        let trimmedEnd = max(seg.start, seg.end - gap)
+                                        Circle()
+                                            .trim(from: seg.start, to: trimmedEnd)
+                                            .stroke(seg.color, style: StrokeStyle(lineWidth: 9, lineCap: .butt))
+                                            .rotationEffect(.degrees(-90))
+                                    }
+
+                                    VStack(spacing: 2) {
+                                        Text("\(selectedType.title)总额")
+                                            .font(.caption2)
+                                            .foregroundColor(t.textMuted)
+                                        Text(store.displayIntegerAmount(selectedType == .expense ? totalSpent : totalIncome))
+                                            .font(.caption.weight(.semibold).monospacedDigit())
+                                            .foregroundColor(t.textPrimary)
+                                    }
+                                }
+                                .frame(width: 108, height: 108)
+
+                                VStack(alignment: .leading, spacing: 8) {
+                                    ForEach(Array(breakdown.prefix(4).enumerated()), id: \.element.category.id) { idx, item in
+                                        HStack(spacing: 8) {
+                                            Circle()
+                                                .fill(t.ringPalette[idx % t.ringPalette.count])
+                                                .frame(width: 7, height: 7)
+                                            Text(item.category.name)
+                                                .font(.caption)
+                                                .foregroundColor(t.textSecondary)
+                                                .lineLimit(1)
+                                            Spacer()
+                                            Text(String(format: "%.0f%%", item.ratio * 100))
+                                                .font(.caption.weight(.medium).monospacedDigit())
+                                                .foregroundColor(t.textPrimary)
+                                        }
+                                    }
+                                }
+                                .frame(maxWidth: .infinity)
+                            }
+                            .padding(.vertical, 4)
+                        }
+                    }
+                    .padding(.vertical, 6)
+                    .listRowBackground(t.card)
+                }
+
+                // 每日支出趋势柱状图
                 Section("每日支出趋势") {
                     dailyExpenseChart
                         .padding(.vertical, 6)
+                        .listRowBackground(t.card)
                 }
 
-                Section {
-                    Picker("统计类型", selection: $selectedType) {
-                        ForEach(TransactionType.allCases, id: \.self) { type in
-                            Text("\(type.title)排行").tag(type)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-                }
-
+                // 分类排行下钻
                 Section {
                     if breakdown.isEmpty {
                         Text("本月暂无\(selectedType.title)记录")
-                            .foregroundStyle(.secondary)
+                            .foregroundColor(t.textMuted)
                             .padding(.vertical, 12)
+                            .listRowBackground(t.card)
                     } else {
-                        ForEach(breakdown, id: \.category.id) { item in
+                        ForEach(Array(breakdown.enumerated()), id: \.element.category.id) { idx, item in
+                            let barColor = t.ringPalette[idx % t.ringPalette.count]
                             NavigationLink {
                                 CategoryDetailView(
                                     category: item.category,
@@ -153,39 +239,49 @@ struct StatsView: View {
                                 )
                             } label: {
                                 VStack(spacing: 8) {
-                                    HStack {
+                                    HStack(spacing: 10) {
                                         Image(systemName: item.category.iconName)
-                                            .foregroundStyle(Color(hex: item.category.colorHex))
+                                            .font(.caption)
+                                            .foregroundColor(t.iconForeground)
+                                            .frame(width: 28, height: 28)
+                                            .background(t.iconBackground, in: RoundedRectangle(cornerRadius: 8))
                                         Text(item.category.name)
-                                            .font(.body.weight(.medium))
+                                            .font(.subheadline.weight(.medium))
+                                            .foregroundColor(t.textPrimary)
                                         Spacer()
                                         Text(store.displayAmount(item.amount))
-                                            .font(.body.weight(.semibold).monospacedDigit())
-                                        Text(String(format: "(%.1f%%)", item.ratio * 100))
-                                            .font(.caption.monospacedDigit())
-                                            .foregroundStyle(.secondary)
+                                            .font(.subheadline.weight(.medium).monospacedDigit())
+                                            .foregroundColor(t.textPrimary)
+                                        Text(String(format: "%.1f%%", item.ratio * 100))
+                                            .font(.caption2.monospacedDigit())
+                                            .foregroundColor(t.textMuted)
+                                            .frame(width: 42, alignment: .trailing)
                                     }
 
                                     GeometryReader { geo in
                                         ZStack(alignment: .leading) {
-                                            RoundedRectangle(cornerRadius: 4)
-                                                .fill(Color.secondary.opacity(0.15))
-                                            RoundedRectangle(cornerRadius: 4)
-                                                .fill(Color(hex: item.category.colorHex))
+                                            Capsule()
+                                                .fill(t.inputBackground)
+                                            Capsule()
+                                                .fill(barColor)
                                                 .frame(width: geo.size.width * min(1.0, max(0.0, item.ratio)))
                                         }
                                     }
-                                    .frame(height: 8)
+                                    .frame(height: 4)
                                 }
                                 .padding(.vertical, 4)
                             }
+                            .listRowBackground(t.card)
                         }
                     }
                 } header: {
-                    Text("\(selectedType.title)分类排行（点击看明细）")
+                    Text("\(selectedType.title)分类排行（点击查看明细）")
+                        .foregroundColor(t.textMuted)
                 }
             }
-            .navigationTitle("统计")
+            .listStyle(.insetGrouped)
+            .background(t.canvas.ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
             .onChange(of: selectedMonth) { _ in
                 inspectedDay = nil
             }
@@ -193,20 +289,25 @@ struct StatsView: View {
                 ToolbarItem(placement: .navigationBarLeading) {
                     PrivacyToggleButton()
                 }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    HStack(spacing: 8) {
+                ToolbarItem(placement: .principal) {
+                    HStack(spacing: 12) {
                         Button {
                             selectedMonth = DateHelper.shiftMonth(selectedMonth, by: -1)
                         } label: {
                             Image(systemName: "chevron.left")
+                                .font(.caption.weight(.semibold))
+                                .foregroundColor(t.textSecondary)
                         }
                         Text(DateHelper.displayMonth(for: selectedMonth))
                             .font(.subheadline.weight(.semibold))
+                            .foregroundColor(t.textPrimary)
                             .monospacedDigit()
                         Button {
                             selectedMonth = DateHelper.shiftMonth(selectedMonth, by: 1)
                         } label: {
                             Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundColor(t.textSecondary)
                         }
                     }
                 }
@@ -223,24 +324,24 @@ struct StatsView: View {
                    let match = dailyTotals.first(where: { $0.day == day }) {
                     Text("\(day)日支出：\(store.displayAmount(match.amount))")
                         .font(.caption.weight(.semibold).monospacedDigit())
-                        .foregroundColor(.accentColor)
+                        .foregroundColor(t.accent)
                 } else {
                     Text("点击柱条查看单日金额")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundColor(t.textMuted)
                 }
                 Spacer()
                 if avgDailyExpense > 0 {
                     Text("日均 \(store.displayIntegerAmount(avgDailyExpense))")
                         .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.orange)
+                        .foregroundColor(t.warning)
                 }
             }
 
             if totalSpent <= 0 {
                 Text("本月暂无支出数据")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundColor(t.textMuted)
                     .frame(maxWidth: .infinity, minHeight: 80)
             } else {
                 GeometryReader { geo in
@@ -249,7 +350,7 @@ struct StatsView: View {
                         if avgDailyExpense > 0 {
                             let avgY = CGFloat(avgDailyExpense / maxVal) * chartHeight
                             Rectangle()
-                                .fill(Color.orange.opacity(0.45))
+                                .fill(t.warning.opacity(0.45))
                                 .frame(height: 1)
                                 .offset(y: -avgY)
                         }
@@ -266,8 +367,8 @@ struct StatsView: View {
                                     RoundedRectangle(cornerRadius: 2)
                                         .fill(
                                             isSelected
-                                            ? Color.accentColor
-                                            : (item.amount == 0 ? Color.secondary.opacity(0.15) : (isAboveAvg ? Color.orange : Color.accentColor.opacity(0.7)))
+                                            ? t.positive
+                                            : (item.amount == 0 ? t.inputBackground : (isAboveAvg ? t.chartBarPeak : t.chartBar))
                                         )
                                         .frame(height: barHeight)
                                 }
@@ -279,7 +380,7 @@ struct StatsView: View {
                         }
                     }
                 }
-                .frame(height: 110)
+                .frame(height: 105)
 
                 HStack {
                     Text("1日")
@@ -289,7 +390,7 @@ struct StatsView: View {
                     Text("\(dailyTotals.count)日")
                 }
                 .font(.caption2.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundColor(t.textMuted)
             }
         }
     }
@@ -302,6 +403,8 @@ private struct CategoryDetailView: View {
     let type: TransactionType
 
     @State private var editingTransaction: TransactionRecord?
+
+    private var t: ThemePalette { store.theme }
 
     private var records: [TransactionRecord] {
         store.transactions(in: selectedMonth, typeFilter: type, categoryId: category.id)
@@ -316,49 +419,54 @@ private struct CategoryDetailView: View {
             Section {
                 HStack {
                     Image(systemName: category.iconName)
-                        .foregroundStyle(.white)
+                        .foregroundColor(t.iconForeground)
                         .frame(width: 36, height: 36)
-                        .background(Color(hex: category.colorHex), in: Circle())
+                        .background(t.iconBackground, in: RoundedRectangle(cornerRadius: 10))
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(DateHelper.displayMonth(for: selectedMonth)) · \(category.name)")
                             .font(.subheadline.weight(.semibold))
+                            .foregroundColor(t.textPrimary)
                         Text("共 \(records.count) 笔")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundColor(t.textMuted)
                     }
                     Spacer()
                     Text(store.displayAmount(totalAmount, showPositiveSign: type == .income, showNegativeSign: type == .expense))
                         .font(.headline.monospacedDigit())
-                        .foregroundColor(type == .income ? .green : .primary)
+                        .foregroundColor(type == .income ? t.positive : t.textPrimary)
                 }
                 .padding(.vertical, 4)
+                .listRowBackground(t.card)
             }
 
             Section("明细列表") {
                 if records.isEmpty {
                     Text("暂无记录")
-                        .foregroundStyle(.secondary)
+                        .foregroundColor(t.textMuted)
+                        .listRowBackground(t.card)
                 } else {
                     ForEach(records) { item in
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("\(DateHelper.dayHeader(for: item.date)) \(DateHelper.timeString(for: item.date))")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundColor(t.textMuted)
                                 if !item.note.isEmpty {
                                     Text(item.note)
-                                        .font(.body)
+                                        .font(.subheadline)
+                                        .foregroundColor(t.textPrimary)
                                 } else {
                                     Text("无备注")
-                                        .font(.body)
-                                        .foregroundStyle(.secondary)
+                                        .font(.subheadline)
+                                        .foregroundColor(t.textMuted)
                                 }
                             }
                             Spacer()
                             Text(store.displayAmount(item.amount, showPositiveSign: type == .income, showNegativeSign: type == .expense))
-                                .font(.body.weight(.semibold).monospacedDigit())
-                                .foregroundColor(type == .income ? .green : .primary)
+                                .font(.subheadline.weight(.medium).monospacedDigit())
+                                .foregroundColor(type == .income ? t.positive : t.textPrimary)
                         }
+                        .listRowBackground(t.card)
                         .contentShape(Rectangle())
                         .onTapGesture {
                             editingTransaction = item
@@ -374,6 +482,8 @@ private struct CategoryDetailView: View {
                 }
             }
         }
+        .listStyle(.insetGrouped)
+        .background(t.canvas.ignoresSafeArea())
         .navigationTitle(category.name)
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $editingTransaction) { item in

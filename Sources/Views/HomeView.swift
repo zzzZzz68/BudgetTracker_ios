@@ -9,10 +9,13 @@ struct HomeView: View {
     @State private var editingTransaction: TransactionRecord?
     @State private var selectedTypeFilter: TransactionType? = nil
     @State private var selectedCategoryFilter: String? = nil
+    @State private var showSearchBar = false
     @State private var searchText = ""
     @State private var currentDate = Date()
     @State private var recentlyDeleted: TransactionRecord?
     @State private var undoToken = UUID()
+
+    private var t: ThemePalette { store.theme }
 
     private var effectiveBudgetLimit: Double {
         store.budgetLimit(for: selectedMonth)
@@ -54,11 +57,10 @@ struct HomeView: View {
         return todaySpent / todayLimit
     }
 
-    private func colorForRatio(_ ratio: Double, hasBudget: Bool) -> Color {
-        if !hasBudget { return .gray }
-        if ratio >= 1.0 { return .red }
-        if ratio >= store.settings.warningRatio { return .orange }
-        return .green
+    private func heroProgressColor(for ratio: Double) -> Color {
+        if ratio >= 1.0 { return t.danger }
+        if ratio >= store.settings.warningRatio { return t.warning }
+        return t.heroFill
     }
 
     private var visibleCategories: [ExpenseCategory] {
@@ -66,6 +68,15 @@ struct HomeView: View {
             return store.categories(for: selectedTypeFilter)
         }
         return store.categories
+    }
+
+    private var monthCount: Int {
+        store.transactions(
+            in: selectedMonth,
+            typeFilter: selectedTypeFilter,
+            categoryId: selectedCategoryFilter,
+            searchText: searchText
+        ).count
     }
 
     private var groupedDays: [(day: Date, items: [TransactionRecord], expenseTotal: Double, incomeTotal: Double)] {
@@ -79,106 +90,139 @@ struct HomeView: View {
 
     var body: some View {
         NavigationView {
-            ZStack(alignment: .bottom) {
-                List {
-                    if store.lastAutoAppliedCount > 0 {
-                        Section {
-                            HStack {
-                                Image(systemName: "repeat.circle.fill")
-                                    .foregroundStyle(Color.accentColor)
-                                Text("已自动生成 \(store.lastAutoAppliedCount) 笔本月周期账单")
-                                    .font(.caption.weight(.medium))
-                                Spacer()
-                                Button("知道了") {
-                                    store.lastAutoAppliedCount = 0
-                                }
+            List {
+                if store.lastAutoAppliedCount > 0 {
+                    Section {
+                        HStack(spacing: 8) {
+                            Image(systemName: "repeat")
+                                .font(.caption.weight(.semibold))
+                                .foregroundColor(t.positive)
+                            Text("已自动生成 \(store.lastAutoAppliedCount) 笔本月周期账单")
+                                .font(.caption.weight(.medium))
+                                .foregroundColor(t.textPrimary)
+                            Spacer()
+                            Button("关闭") {
+                                store.lastAutoAppliedCount = 0
+                            }
+                            .font(.caption)
+                            .foregroundColor(t.textSecondary)
+                        }
+                        .listRowBackground(t.card)
+                    }
+                }
+
+                if showSearchBar {
+                    Section {
+                        HStack(spacing: 8) {
+                            Image(systemName: "magnifyingglass")
                                 .font(.caption)
-                            }
-                            .padding(.vertical, 2)
-                        }
-                    }
-
-                    Section {
-                        budgetSummaryCard
-                            .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
-                            .listRowBackground(Color.clear)
-                    }
-
-                    Section {
-                        filterBar
-                            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
-                            .listRowBackground(Color.clear)
-                    }
-
-                    if groupedDays.isEmpty {
-                        Section {
-                            VStack(spacing: 10) {
-                                Image(systemName: "tray")
-                                    .font(.system(size: 36))
-                                    .foregroundStyle(.secondary)
-                                Text("本月暂无符合条件的账单")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 36)
-                        }
-                    } else {
-                        ForEach(groupedDays, id: \.day) { group in
-                            Section {
-                                ForEach(group.items) { item in
-                                    transactionRow(item)
-                                        .contentShape(Rectangle())
-                                        .onTapGesture {
-                                            editingTransaction = item
-                                        }
-                                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                            Button(role: .destructive) {
-                                                deleteWithUndo(item)
-                                            } label: {
-                                                Label("删除", systemImage: "trash")
-                                            }
-                                        }
+                                .foregroundColor(t.textMuted)
+                            TextField("搜索备注或分类", text: $searchText)
+                                .font(.subheadline)
+                            if !searchText.isEmpty {
+                                Button {
+                                    searchText = ""
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.caption)
+                                        .foregroundColor(t.textMuted)
                                 }
-                            } header: {
-                                HStack {
-                                    Text(DateHelper.dayHeader(for: group.day))
-                                    Spacer()
-                                    HStack(spacing: 8) {
-                                        if group.incomeTotal > 0 {
-                                            Text(store.displayAmount(group.incomeTotal, showPositiveSign: true))
-                                                .foregroundColor(.green)
-                                        }
-                                        if group.expenseTotal > 0 {
-                                            Text(store.displayAmount(group.expenseTotal, showNegativeSign: true))
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .listRowBackground(t.card)
+                    }
+                }
+
+                Section {
+                    VStack(spacing: 14) {
+                        heroBudgetCard
+                        minimalFilterBar
+                    }
+                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 4, trailing: 0))
+                    .listRowBackground(Color.clear)
+                }
+
+                if groupedDays.isEmpty {
+                    Section {
+                        VStack(spacing: 10) {
+                            Image(systemName: "tray")
+                                .font(.system(size: 32, weight: .light))
+                                .foregroundColor(t.textMuted)
+                            Text("本月暂无账单记录")
+                                .font(.subheadline)
+                                .foregroundColor(t.textSecondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 36)
+                        .listRowBackground(t.card)
+                    }
+                } else {
+                    ForEach(groupedDays, id: \.day) { group in
+                        Section {
+                            ForEach(group.items) { item in
+                                transactionRow(item)
+                                    .listRowBackground(t.card)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture {
+                                        editingTransaction = item
+                                    }
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                        Button(role: .destructive) {
+                                            deleteWithUndo(item)
+                                        } label: {
+                                            Label("删除", systemImage: "trash")
                                         }
                                     }
-                                    .font(.caption.weight(.medium))
-                                }
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
                             }
+                        } header: {
+                            HStack {
+                                Text(DateHelper.dayHeader(for: group.day))
+                                Spacer()
+                                HStack(spacing: 8) {
+                                    if group.incomeTotal > 0 {
+                                        Text(store.displayAmount(group.incomeTotal, showPositiveSign: true))
+                                            .foregroundColor(t.positive)
+                                    }
+                                    if group.expenseTotal > 0 {
+                                        Text(store.displayAmount(group.expenseTotal, showNegativeSign: true))
+                                    }
+                                }
+                                .font(.caption.weight(.medium).monospacedDigit())
+                            }
+                            .font(.caption)
+                            .foregroundColor(t.textMuted)
                         }
                     }
-
-                    Section {
-                        Color.clear.frame(height: 76)
-                            .listRowBackground(Color.clear)
+                }
+            }
+            .listStyle(.insetGrouped)
+            .background(t.canvas.ignoresSafeArea())
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    PrivacyToggleButton()
+                }
+                ToolbarItem(placement: .principal) {
+                    monthSelector
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            showSearchBar.toggle()
+                            if !showSearchBar {
+                                searchText = ""
+                            }
+                        }
+                    } label: {
+                        Image(systemName: showSearchBar ? "xmark" : "magnifyingglass")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundColor(t.textSecondary)
                     }
                 }
-                .listStyle(.insetGrouped)
-                .searchable(text: $searchText, prompt: "搜索备注或分类")
-                .navigationTitle("轻记账")
-                .toolbar {
-                    ToolbarItem(placement: .navigationBarLeading) {
-                        PrivacyToggleButton()
-                    }
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        monthSelector
-                    }
-                }
-
-                HStack {
+            }
+            .safeAreaInset(edge: .bottom) {
+                HStack(alignment: .center) {
                     if let deleted = recentlyDeleted {
                         HStack(spacing: 12) {
                             Text("已删除「\(store.category(for: deleted.categoryId, fallbackType: deleted.type).name)」")
@@ -190,14 +234,14 @@ struct HomeView: View {
                                     recentlyDeleted = nil
                                 }
                             }
-                            .font(.caption.weight(.bold))
-                            .foregroundColor(.yellow)
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(t.heroFill)
                         }
-                        .foregroundStyle(.white)
+                        .foregroundColor(t.heroText)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
-                        .background(Color.black.opacity(0.85), in: Capsule())
-                        .shadow(color: .black.opacity(0.18), radius: 6, x: 0, y: 3)
+                        .background(t.heroBackground, in: Capsule())
+                        .shadow(color: .black.opacity(0.16), radius: 8, x: 0, y: 4)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
 
@@ -206,21 +250,17 @@ struct HomeView: View {
                     Button {
                         showingAddSheet = true
                     } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "plus")
-                                .font(.headline)
-                            Text("记一笔")
-                                .font(.headline)
-                        }
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 13)
-                        .background(Color.accentColor, in: Capsule())
-                        .shadow(color: .black.opacity(0.18), radius: 8, x: 0, y: 4)
+                        Image(systemName: "plus")
+                            .font(.title3.weight(.medium))
+                            .foregroundColor(t.accentText)
+                            .frame(width: 52, height: 52)
+                            .background(t.accent, in: Circle())
+                            .shadow(color: .black.opacity(0.18), radius: 10, x: 0, y: 5)
                     }
+                    .accessibilityLabel("记一笔")
                 }
                 .padding(.horizontal, 20)
-                .padding(.bottom, 16)
+                .padding(.bottom, 10)
             }
             .sheet(isPresented: $showingAddSheet) {
                 AddExpenseView(defaultDate: DateHelper.isSameMonth(selectedMonth, currentDate) ? Date() : selectedMonth)
@@ -265,164 +305,191 @@ struct HomeView: View {
     }
 
     private var monthSelector: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 12) {
             Button {
                 selectedMonth = DateHelper.shiftMonth(selectedMonth, by: -1)
             } label: {
                 Image(systemName: "chevron.left")
+                    .font(.caption.weight(.semibold))
+                    .foregroundColor(t.textSecondary)
             }
 
             Text(DateHelper.displayMonth(for: selectedMonth))
                 .font(.subheadline.weight(.semibold))
+                .foregroundColor(t.textPrimary)
                 .monospacedDigit()
 
             Button {
                 selectedMonth = DateHelper.shiftMonth(selectedMonth, by: 1)
             } label: {
                 Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundColor(t.textSecondary)
             }
         }
     }
 
-    private var budgetSummaryCard: some View {
-        VStack(alignment: .leading, spacing: 16) {
+    private var heroBudgetCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
             if effectiveBudgetLimit <= 0 {
-                HStack {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                    Text("尚未设置本月预算，请前往「设置」页面配置每月花费上限。")
+                HStack(spacing: 10) {
+                    Image(systemName: "slider.horizontal.3")
+                        .foregroundColor(t.heroFill)
+                    Text("尚未设置本月预算，请前往「设置」配置每月花费上限。")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundColor(t.heroSubtext)
                 }
             } else {
-                let monthColor = colorForRatio(monthUsageRatio, hasBudget: true)
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .firstTextBaseline) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(remainingMonth >= 0 ? "本月剩余可用" : "本月已超支")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Text(store.displayAmount(remainingMonth))
-                                .font(.system(size: 30, weight: .bold, design: .rounded))
-                                .foregroundStyle(remainingMonth >= 0 ? Color.primary : Color.red)
-                        }
-
-                        Spacer()
-
-                        if incomeAddition > 0 {
-                            VStack(alignment: .trailing, spacing: 2) {
-                                Text("含入账追加")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                Text(store.displayAmount(incomeAddition, showPositiveSign: true))
-                                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                                    .foregroundColor(.green)
-                            }
-                        }
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(remainingMonth >= 0 ? "本月剩余可用额度" : "本月已超支")
+                            .font(.caption)
+                            .foregroundColor(t.heroSubtext)
+                        Text(store.displayAmount(remainingMonth))
+                            .font(.system(size: 32, weight: .light, design: .rounded))
+                            .foregroundColor(remainingMonth >= 0 ? t.heroText : t.danger)
+                            .monospacedDigit()
                     }
 
-                    progressBar(ratio: monthUsageRatio, color: monthColor, height: 10)
+                    Spacer()
+
+                    if incomeAddition > 0 {
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text("入账追加")
+                                .font(.caption2)
+                                .foregroundColor(t.heroSubtext)
+                            Text(store.displayAmount(incomeAddition, showPositiveSign: true))
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundColor(t.heroFill)
+                        }
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    thinProgressBar(
+                        ratio: monthUsageRatio,
+                        trackColor: t.heroTrack,
+                        fillColor: heroProgressColor(for: monthUsageRatio),
+                        height: 4
+                    )
 
                     HStack {
-                        Text("月已花 \(store.displayAmount(totalSpent))")
+                        Text("已支 \(store.displayAmount(totalSpent))")
                         Spacer()
-                        Text("有效预算 \(store.displayAmount(effectiveBudgetLimit)) (\(Int((monthUsageRatio * 100).rounded()))%)")
+                        Text("预算 \(store.displayAmount(effectiveBudgetLimit)) · \(Int((monthUsageRatio * 100).rounded()))%")
                     }
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundColor(t.heroSubtext)
                 }
 
                 if DateHelper.isSameMonth(selectedMonth, currentDate) {
-                    Divider()
+                    Rectangle()
+                        .fill(t.heroTrack)
+                        .frame(height: 1)
 
-                    let dayColor = colorForRatio(todayUsageRatio, hasBudget: true)
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Text("今日进度")
-                                .font(.subheadline.weight(.semibold))
+                            Text("今日可用 \(store.displayAmount(max(0, todayLimit)))")
+                                .foregroundColor(t.heroSubtext)
                             Spacer()
                             if todayRemaining >= 0 {
-                                Text("今日剩余 \(store.displayAmount(todayRemaining))")
-                                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                                    .foregroundColor(dayColor)
+                                Text("余 \(store.displayAmount(todayRemaining)) · \(Int((todayUsageRatio * 100).rounded()))%")
+                                    .foregroundColor(t.heroText)
                             } else {
-                                Text("今日已超支 \(store.displayAmount(todayRemaining))")
-                                    .font(.subheadline.weight(.semibold).monospacedDigit())
-                                    .foregroundColor(.red)
+                                Text("超支 \(store.displayAmount(todayRemaining))")
+                                    .foregroundColor(t.danger)
                             }
                         }
+                        .font(.caption2.weight(.medium).monospacedDigit())
 
-                        progressBar(ratio: todayUsageRatio, color: dayColor, height: 8)
-
-                        HStack {
-                            Text("今日已花 \(store.displayAmount(todaySpent))")
-                            Spacer()
-                            if todayLimit > 0 {
-                                Text("今日可用 \(store.displayAmount(todayLimit)) (\(Int((todayUsageRatio * 100).rounded()))%)")
-                            } else {
-                                Text("今日可用 \(store.displayAmount(0))")
-                            }
-                        }
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        thinProgressBar(
+                            ratio: todayUsageRatio,
+                            trackColor: t.heroTrack,
+                            fillColor: heroProgressColor(for: todayUsageRatio),
+                            height: 4
+                        )
                     }
                 }
             }
         }
-        .padding(16)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .padding(18)
+        .background(t.heroBackground, in: RoundedRectangle(cornerRadius: 22))
     }
 
-    private func progressBar(ratio: Double, color: Color, height: CGFloat) -> some View {
+    private func thinProgressBar(ratio: Double, trackColor: Color, fillColor: Color, height: CGFloat) -> some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: height / 2)
-                    .fill(Color.secondary.opacity(0.18))
-                RoundedRectangle(cornerRadius: height / 2)
-                    .fill(color)
+                Capsule()
+                    .fill(trackColor)
+                Capsule()
+                    .fill(fillColor)
                     .frame(width: geo.size.width * min(1.0, max(0.0, ratio)))
             }
         }
         .frame(height: height)
     }
 
-    private var filterBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                filterChip(title: "全部", isSelected: selectedTypeFilter == nil && selectedCategoryFilter == nil) {
+    private var minimalFilterBar: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 18) {
+                underlineTab(title: "全部", isSelected: selectedTypeFilter == nil) {
                     selectedTypeFilter = nil
                     selectedCategoryFilter = nil
                 }
-                filterChip(title: "仅支出", isSelected: selectedTypeFilter == .expense && selectedCategoryFilter == nil) {
+                underlineTab(title: "支出", isSelected: selectedTypeFilter == .expense) {
                     selectedTypeFilter = (selectedTypeFilter == .expense) ? nil : .expense
                     selectedCategoryFilter = nil
                 }
-                filterChip(title: "仅收入", isSelected: selectedTypeFilter == .income && selectedCategoryFilter == nil) {
+                underlineTab(title: "收入", isSelected: selectedTypeFilter == .income) {
                     selectedTypeFilter = (selectedTypeFilter == .income) ? nil : .income
                     selectedCategoryFilter = nil
                 }
 
-                Divider()
-                    .frame(height: 16)
+                Spacer()
 
-                ForEach(visibleCategories) { cat in
-                    filterChip(title: cat.name, isSelected: selectedCategoryFilter == cat.id) {
-                        selectedCategoryFilter = (selectedCategoryFilter == cat.id) ? nil : cat.id
-                    }
-                }
+                Text("本月 \(monthCount) 笔")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundColor(t.textMuted)
             }
             .padding(.horizontal, 4)
+
+            if selectedTypeFilter != nil || selectedCategoryFilter != nil {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(visibleCategories) { cat in
+                            let isSelected = selectedCategoryFilter == cat.id
+                            Button {
+                                selectedCategoryFilter = isSelected ? nil : cat.id
+                            } label: {
+                                Text(cat.name)
+                                    .font(.caption2.weight(.medium))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(isSelected ? t.accent : t.card, in: Capsule())
+                                    .foregroundColor(isSelected ? t.accentText : t.textSecondary)
+                                    .overlay(
+                                        Capsule().stroke(t.cardBorder, lineWidth: isSelected ? 0 : 1)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 4)
+                }
+            }
         }
     }
 
-    private func filterChip(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+    private func underlineTab(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title)
-                .font(.caption.weight(.medium))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(isSelected ? Color.accentColor : Color(.secondarySystemGroupedBackground), in: Capsule())
-                .foregroundStyle(isSelected ? .white : .primary)
+            VStack(spacing: 4) {
+                Text(title)
+                    .font(.caption.weight(isSelected ? .semibold : .regular))
+                    .foregroundColor(isSelected ? t.textPrimary : t.textMuted)
+                Rectangle()
+                    .fill(isSelected ? t.textPrimary : Color.clear)
+                    .frame(height: 1.5)
+            }
         }
         .buttonStyle(.plain)
     }
@@ -432,45 +499,42 @@ struct HomeView: View {
         let timeStr = DateHelper.timeString(for: item.date)
         return HStack(spacing: 12) {
             Image(systemName: cat.iconName)
-                .font(.body)
-                .foregroundStyle(.white)
+                .font(.subheadline)
+                .foregroundColor(t.iconForeground)
                 .frame(width: 36, height: 36)
-                .background(Color(hex: cat.colorHex), in: Circle())
+                .background(t.iconBackground, in: RoundedRectangle(cornerRadius: 10))
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(cat.name)
-                    .font(.body.weight(.medium))
+                HStack(spacing: 6) {
+                    Text(item.note.isEmpty ? cat.name : item.note)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundColor(t.textPrimary)
+                        .lineLimit(1)
 
-                let subtitle = buildSubtitle(for: item, timeStr: timeStr)
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    if item.type == .income, let ratio = item.budgetContributionRatio, ratio > 0 {
+                        Text("+\(Int((ratio * 100).rounded()))%额度")
+                            .font(.caption2.weight(.medium))
+                            .foregroundColor(t.positive)
+                    }
+                }
+
+                Text("\(cat.name) · \(timeStr)")
+                    .font(.caption2)
+                    .foregroundColor(t.textMuted)
             }
 
             Spacer()
 
             if item.type == .income {
                 Text(store.displayAmount(item.amount, showPositiveSign: true))
-                    .font(.body.weight(.semibold).monospacedDigit())
-                    .foregroundColor(.green)
+                    .font(.subheadline.weight(.medium).monospacedDigit())
+                    .foregroundColor(t.positive)
             } else {
                 Text(store.displayAmount(item.amount, showNegativeSign: true))
-                    .font(.body.weight(.semibold).monospacedDigit())
+                    .font(.subheadline.weight(.medium).monospacedDigit())
+                    .foregroundColor(t.textPrimary)
             }
         }
         .padding(.vertical, 2)
-    }
-
-    private func buildSubtitle(for item: TransactionRecord, timeStr: String) -> String {
-        var parts = [timeStr]
-        if !item.note.isEmpty {
-            parts.append(item.note)
-        }
-        if item.type == .income, let ratio = item.budgetContributionRatio, ratio > 0 {
-            let addedText = store.displayAmount(item.addedBudgetAmount, showPositiveSign: true)
-            parts.append("\(Int((ratio * 100).rounded()))% 计入额度 (\(addedText))")
-        }
-        return parts.joined(separator: " · ")
     }
 }

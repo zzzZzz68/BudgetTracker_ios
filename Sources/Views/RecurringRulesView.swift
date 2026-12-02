@@ -6,24 +6,27 @@ struct RecurringRulesView: View {
     @State private var showingAddRule = false
     @State private var editingRule: RecurringRule?
 
+    private var t: ThemePalette { store.theme }
+
     var body: some View {
         List {
             if store.recurringRules.isEmpty {
                 Section {
                     VStack(spacing: 10) {
                         Image(systemName: "repeat.circle")
-                            .font(.system(size: 36))
-                            .foregroundStyle(.secondary)
+                            .font(.system(size: 36, weight: .light))
+                            .foregroundColor(t.textMuted)
                         Text("暂无周期固定账单")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundColor(t.textSecondary)
                         Text("可添加每月固定房租、话费、会员或固定工资，到期后打开 App 自动记账。")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundColor(t.textMuted)
                             .multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 28)
+                    .listRowBackground(t.card)
                 }
             } else {
                 Section {
@@ -31,24 +34,27 @@ struct RecurringRulesView: View {
                         let cat = store.category(for: rule.categoryId, fallbackType: rule.type)
                         HStack(spacing: 12) {
                             Image(systemName: cat.iconName)
-                                .foregroundStyle(.white)
+                                .font(.subheadline)
+                                .foregroundColor(t.iconForeground)
                                 .frame(width: 34, height: 34)
-                                .background(Color(hex: cat.colorHex), in: Circle())
+                                .background(t.iconBackground, in: RoundedRectangle(cornerRadius: 10))
 
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 6) {
                                     Text(cat.name)
-                                        .font(.body.weight(.medium))
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundColor(t.textPrimary)
                                     Text("每月\(rule.dayOfMonth)日")
                                         .font(.caption2)
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 2)
-                                        .background(Color.secondary.opacity(0.15), in: Capsule())
+                                        .background(t.inputBackground, in: Capsule())
+                                        .foregroundColor(t.textSecondary)
                                 }
                                 if !rule.note.isEmpty {
                                     Text(rule.note)
                                         .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                        .foregroundColor(t.textMuted)
                                         .lineLimit(1)
                                 }
                             }
@@ -56,8 +62,8 @@ struct RecurringRulesView: View {
                             Spacer()
 
                             Text(store.displayAmount(rule.amount, showPositiveSign: rule.type == .income, showNegativeSign: rule.type == .expense))
-                                .font(.subheadline.weight(.semibold).monospacedDigit())
-                                .foregroundColor(rule.type == .income ? .green : .primary)
+                                .font(.subheadline.weight(.medium).monospacedDigit())
+                                .foregroundColor(rule.type == .income ? t.positive : t.textPrimary)
 
                             Toggle("", isOn: Binding(
                                 get: { rule.isEnabled },
@@ -69,6 +75,7 @@ struct RecurringRulesView: View {
                             ))
                             .labelsHidden()
                         }
+                        .listRowBackground(t.card)
                         .contentShape(Rectangle())
                         .onTapGesture {
                             editingRule = rule
@@ -88,6 +95,8 @@ struct RecurringRulesView: View {
                 }
             }
         }
+        .listStyle(.insetGrouped)
+        .background(t.canvas.ignoresSafeArea())
         .navigationTitle("周期固定账单")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

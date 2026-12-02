@@ -391,6 +391,15 @@ final class BudgetStore: ObservableObject {
         saveJSON(settings, to: settingsURL)
     }
 
+    func setAppTheme(_ theme: AppTheme) {
+        settings.appTheme = theme
+        saveJSON(settings, to: settingsURL)
+    }
+
+    var theme: ThemePalette {
+        settings.appTheme.palette
+    }
+
     func displayAmount(
         _ value: Double,
         showPositiveSign: Bool = false,
@@ -405,14 +414,14 @@ final class BudgetStore: ObservableObject {
             sign = ""
         }
         if isAmountHidden {
-            return "\(sign)¥****"
+            return "\(sign)¥••••"
         }
         return String(format: "%@¥%.2f", sign, abs(value))
     }
 
     func displayIntegerAmount(_ value: Double) -> String {
         if isAmountHidden {
-            return "¥****"
+            return "¥••••"
         }
         return String(format: "¥%.0f", value)
     }
@@ -685,8 +694,9 @@ struct PrivacyToggleButton: View {
         Button {
             store.togglePrivacyMode()
         } label: {
-            Image(systemName: store.isAmountHidden ? "eye.slash.fill" : "eye.fill")
-                .foregroundColor(store.isAmountHidden ? .secondary : .accentColor)
+            Image(systemName: store.isAmountHidden ? "eye.slash" : "eye")
+                .font(.subheadline.weight(.medium))
+                .foregroundColor(store.isAmountHidden ? store.theme.textSecondary : store.theme.positive)
         }
         .accessibilityLabel(store.isAmountHidden ? "显示金额" : "隐藏金额")
     }

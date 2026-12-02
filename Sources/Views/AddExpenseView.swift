@@ -35,8 +35,11 @@ struct AddExpenseView: View {
         }
     }
 
-    private let columns = [
-        GridItem(.adaptive(minimum: 72), spacing: 12)
+    private var t: ThemePalette { store.theme }
+
+    private let categoryRows = [
+        GridItem(.fixed(66), spacing: 8),
+        GridItem(.fixed(66), spacing: 8)
     ]
 
     private let presetRatios: [Double] = [0.0, 0.2, 0.5, 1.0]
@@ -61,46 +64,48 @@ struct AddExpenseView: View {
 
     var body: some View {
         NavigationView {
-            Form {
-                Section {
-                    Picker("账单类型", selection: $transactionType) {
-                        ForEach(TransactionType.allCases, id: \.self) { type in
-                            Text(type.title).tag(type)
+            ScrollView {
+                VStack(spacing: 16) {
+                    // 居中大号金额输入区
+                    VStack(spacing: 6) {
+                        Text(transactionType == .income ? "入账金额" : "支出金额")
+                            .font(.caption)
+                            .foregroundColor(t.textMuted)
+
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            Spacer()
+                            Text(transactionType == .income ? "+¥" : "¥")
+                                .font(.title2.weight(.medium))
+                                .foregroundColor(transactionType == .income ? t.positive : t.textSecondary)
+                            TextField("0.00", text: $amountText)
+                                .font(.system(size: 38, weight: .light, design: .rounded))
+                                .foregroundColor(transactionType == .income ? t.positive : t.textPrimary)
+                                .keyboardType(.decimalPad)
+                                .multilineTextAlignment(.center)
+                                .fixedSize()
+                                .focused($focusedField, equals: .amount)
+                            Spacer()
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            focusedField = .amount
                         }
                     }
-                    .pickerStyle(.segmented)
-                    .onChange(of: transactionType) { _ in
-                        if !filteredCategories.contains(where: { $0.id == selectedCategoryId }) {
-                            selectedCategoryId = filteredCategories.first?.id ?? ""
-                        }
-                    }
-                }
+                    .padding(.vertical, 14)
 
-                Section("金额") {
-                    HStack {
-                        Text("¥")
-                            .font(.title.bold())
-                            .foregroundStyle(.secondary)
-                        TextField("0.00", text: $amountText)
-                            .font(.system(size: 32, weight: .bold, design: .rounded))
-                            .keyboardType(.decimalPad)
-                            .focused($focusedField, equals: .amount)
-                    }
-                    .padding(.vertical, 4)
-                }
-
-                if transactionType == .income {
-                    Section {
-                        VStack(alignment: .leading, spacing: 12) {
+                    // 收入按比例计入月额度卡片
+                    if transactionType == .income {
+                        VStack(alignment: .leading, spacing: 10) {
                             HStack {
-                                Text("计入月额度比例")
+                                Text("计入本月消费额度")
+                                    .font(.caption)
+                                    .foregroundColor(t.textSecondary)
                                 Spacer()
-                                Text("\(Int((contributionRatio * 100).rounded()))%")
-                                    .font(.headline.monospacedDigit())
-                                    .foregroundColor(.accentColor)
+                                let added = (parsedAmount * contributionRatio * 100).rounded() / 100
+                                Text("\(Int((contributionRatio * 100).rounded()))% (+\(String(format: "¥%.2f", added)))")
+                                    .font(.caption.weight(.semibold).monospacedDigit())
+                                    .foregroundColor(t.positive)
                             }
-
-                            Slider(value: $contributionRatio, in: 0...1, step: 0.05)
 
                             HStack(spacing: 8) {
                                 ForEach(presetRatios, id: \.self) { preset in
@@ -111,107 +116,135 @@ struct AddExpenseView: View {
                                         Text("\(Int(preset * 100))%")
                                             .font(.caption.weight(.medium))
                                             .frame(maxWidth: .infinity)
-                                            .padding(.vertical, 6)
-                                            .background(isSelected ? Color.accentColor : Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
-                                            .foregroundStyle(isSelected ? .white : .primary)
+                                            .padding(.vertical, 7)
+                                            .background(isSelected ? t.accent : t.inputBackground, in: RoundedRectangle(cornerRadius: 8))
+                                            .foregroundColor(isSelected ? t.accentText : t.textSecondary)
                                     }
                                     .buttonStyle(.plain)
                                 }
                             }
 
-                            if parsedAmount > 0 {
-                                let added = (parsedAmount * contributionRatio * 100).rounded() / 100
-                                Text(String(format: "将为本月额度增加 ¥%.2f（其余 ¥%.2f 不计入可花额度）", added, max(0, parsedAmount - added)))
-                                    .font(.caption)
-                                    .foregroundColor(added > 0 ? .green : .secondary)
-                            }
+                            Slider(value: $contributionRatio, in: 0...1, step: 0.05)
+                                .accentColor(t.positive)
                         }
-                        .padding(.vertical, 4)
-                    } header: {
-                        Text("月额度追加设置")
-                    }
-                }
-
-                Section("分类") {
-                    LazyVGrid(columns: columns, spacing: 12) {
-                        ForEach(filteredCategories) { cat in
-                            let isSelected = activeCategoryId == cat.id
-                            Button {
-                                selectedCategoryId = cat.id
-                            } label: {
-                                VStack(spacing: 6) {
-                                    Image(systemName: cat.iconName)
-                                        .font(.title3)
-                                        .foregroundStyle(isSelected ? .white : Color(hex: cat.colorHex))
-                                        .frame(width: 44, height: 44)
-                                        .background(
-                                            isSelected ? Color(hex: cat.colorHex) : Color(hex: cat.colorHex).opacity(0.15),
-                                            in: Circle()
-                                        )
-                                    Text(cat.name)
-                                        .font(.caption)
-                                        .foregroundStyle(isSelected ? .primary : .secondary)
-                                }
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 4)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
-
-                Section("时间与备注") {
-                    DatePicker("时间", selection: $date, displayedComponents: [.date, .hourAndMinute])
-
-                    HStack {
-                        TextField("备注（选填）", text: $note)
-                            .focused($focusedField, equals: .note)
-                        if !note.isEmpty {
-                            Button {
-                                note = ""
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.plain)
-                        }
+                        .padding(14)
+                        .background(t.card, in: RoundedRectangle(cornerRadius: 16))
+                        .overlay(RoundedRectangle(cornerRadius: 16).stroke(t.cardBorder, lineWidth: 1))
                     }
 
-                    if !noteSuggestions.isEmpty {
+                    // 两行横向滚动单色线性分类网格（一屏不折叠）
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("分类")
+                                .font(.caption)
+                                .foregroundColor(t.textMuted)
+                            Spacer()
+                            if filteredCategories.count > 10 {
+                                Text("左右滑动更多")
+                                    .font(.caption2)
+                                    .foregroundColor(t.textMuted)
+                            }
+                        }
+
                         ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(noteSuggestions) { item in
+                            LazyHGrid(rows: categoryRows, spacing: 10) {
+                                ForEach(filteredCategories) { cat in
+                                    let isSelected = activeCategoryId == cat.id
                                     Button {
-                                        note = item.text
+                                        selectedCategoryId = cat.id
                                     } label: {
-                                        Text(item.text)
-                                            .font(.caption)
-                                            .lineLimit(1)
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 6)
-                                            .background(
-                                                note == item.text ? Color.accentColor : Color.secondary.opacity(0.14),
-                                                in: Capsule()
-                                            )
-                                            .foregroundStyle(note == item.text ? .white : .primary)
+                                        VStack(spacing: 5) {
+                                            Image(systemName: cat.iconName)
+                                                .font(.subheadline)
+                                                .foregroundColor(isSelected ? t.accentText : t.iconForeground)
+                                                .frame(width: 40, height: 40)
+                                                .background(
+                                                    isSelected ? t.accent : t.iconBackground,
+                                                    in: RoundedRectangle(cornerRadius: 12)
+                                                )
+                                            Text(cat.name)
+                                                .font(.caption2)
+                                                .foregroundColor(isSelected ? t.textPrimary : t.textMuted)
+                                                .lineLimit(1)
+                                        }
+                                        .frame(width: 58)
                                     }
                                     .buttonStyle(.plain)
-                                    .contextMenu {
-                                        Button(role: .destructive) {
-                                            store.deleteNoteHistory(item)
-                                        } label: {
-                                            Label("删除此历史备注", systemImage: "trash")
-                                        }
-                                    }
                                 }
                             }
                             .padding(.vertical, 2)
                         }
                     }
+                    .padding(14)
+                    .background(t.card, in: RoundedRectangle(cornerRadius: 16))
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(t.cardBorder, lineWidth: 1))
+
+                    // 时间、备注与历史快捷词（同屏直达）
+                    VStack(alignment: .leading, spacing: 12) {
+                        DatePicker("时间", selection: $date, displayedComponents: [.date, .hourAndMinute])
+                            .font(.subheadline)
+
+                        Divider()
+
+                        HStack(spacing: 8) {
+                            TextField("添加备注（选填）", text: $note)
+                                .font(.subheadline)
+                                .focused($focusedField, equals: .note)
+                            if !note.isEmpty {
+                                Button {
+                                    note = ""
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundColor(t.textMuted)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background(t.inputBackground, in: RoundedRectangle(cornerRadius: 10))
+
+                        if !noteSuggestions.isEmpty {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 8) {
+                                    ForEach(noteSuggestions) { item in
+                                        let isCurrent = note == item.text
+                                        Button {
+                                            note = item.text
+                                        } label: {
+                                            Text(item.text)
+                                                .font(.caption)
+                                                .lineLimit(1)
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 6)
+                                                .background(
+                                                    isCurrent ? t.accent : t.inputBackground,
+                                                    in: RoundedRectangle(cornerRadius: 8)
+                                                )
+                                                .foregroundColor(isCurrent ? t.accentText : t.textSecondary)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .contextMenu {
+                                            Button(role: .destructive) {
+                                                store.deleteNoteHistory(item)
+                                            } label: {
+                                                Label("删除此历史备注", systemImage: "trash")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .padding(14)
+                    .background(t.card, in: RoundedRectangle(cornerRadius: 16))
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(t.cardBorder, lineWidth: 1))
                 }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
             }
-            .navigationTitle(editingRecord == nil ? "记一笔" : "编辑账单")
+            .background(t.canvas.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 if editingRecord == nil && !didApplyDefaultRatio {
@@ -227,12 +260,28 @@ struct AddExpenseView: View {
                     Button("取消") {
                         dismiss()
                     }
+                    .foregroundColor(t.textSecondary)
+                }
+                ToolbarItem(placement: .principal) {
+                    Picker("账单类型", selection: $transactionType) {
+                        ForEach(TransactionType.allCases, id: \.self) { type in
+                            Text(type.title).tag(type)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 140)
+                    .onChange(of: transactionType) { _ in
+                        if !filteredCategories.contains(where: { $0.id == selectedCategoryId }) {
+                            selectedCategoryId = filteredCategories.first?.id ?? ""
+                        }
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
                         save()
                     }
                     .font(.body.weight(.semibold))
+                    .foregroundColor(t.positive)
                 }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()

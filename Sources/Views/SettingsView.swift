@@ -29,9 +29,7 @@ struct SettingsView: View {
         "briefcase.fill", "banknote.fill"
     ]
 
-    private let availableColors = [
-        "#007AFF", "#FF9500", "#34C759", "#AF52DE", "#FF2D55", "#5856D6", "#FF3B30", "#8E8E93"
-    ]
+    private var t: ThemePalette { store.theme }
 
     private var managedCategories: [ExpenseCategory] {
         store.categories(for: categoryManageType)
@@ -41,11 +39,28 @@ struct SettingsView: View {
         NavigationView {
             Form {
                 Section {
+                    Picker("外观风格", selection: Binding(
+                        get: { store.settings.appTheme },
+                        set: { store.setAppTheme($0) }
+                    )) {
+                        ForEach(AppTheme.allCases, id: \.self) { theme in
+                            Text(theme.title).tag(theme)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .listRowBackground(t.card)
+                } header: {
+                    Text("外观主题")
+                } footer: {
+                    Text("极简白金会自动跟随系统浅色/深色模式切换。")
+                }
+
+                Section {
                     HStack {
                         Text("默认月度基础预算 (¥)")
                         Spacer()
                         if store.isAmountHidden {
-                            Text("¥****")
+                            Text("¥••••")
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()
                         } else {
@@ -56,6 +71,7 @@ struct SettingsView: View {
                                 .focused($isInputFocused)
                         }
                     }
+                    .listRowBackground(t.card)
 
                     if !store.isAmountHidden {
                         Button("保存默认预算") {
@@ -68,6 +84,7 @@ struct SettingsView: View {
                                 activeAlert = .info(title: "输入有误", message: "请输入大于或等于 0 的有效数字金额。")
                             }
                         }
+                        .listRowBackground(t.card)
                     }
                 } header: {
                     Text("全局预算设置")
@@ -80,7 +97,7 @@ struct SettingsView: View {
                         Text("\(DateHelper.displayMonth(for: selectedMonth)) 基础预算")
                         Spacer()
                         if store.isAmountHidden {
-                            Text(store.hasCustomBudget(for: selectedMonth) ? "¥****" : "跟随默认")
+                            Text(store.hasCustomBudget(for: selectedMonth) ? "¥••••" : "跟随默认")
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()
                         } else {
@@ -91,6 +108,7 @@ struct SettingsView: View {
                                 .focused($isInputFocused)
                         }
                     }
+                    .listRowBackground(t.card)
 
                     if !store.isAmountHidden {
                         HStack {
@@ -114,6 +132,7 @@ struct SettingsView: View {
                                 }
                             }
                         }
+                        .listRowBackground(t.card)
                     }
                 } header: {
                     Text("单月预算覆盖")
@@ -139,6 +158,7 @@ struct SettingsView: View {
                             step: 0.05
                         )
                     }
+                    .listRowBackground(t.card)
 
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
@@ -157,6 +177,7 @@ struct SettingsView: View {
                             step: 0.05
                         )
                     }
+                    .listRowBackground(t.card)
                 } header: {
                     Text("预警与入账默认设置")
                 }
@@ -168,6 +189,7 @@ struct SettingsView: View {
                     )) {
                         Label("启动时默认隐藏金额", systemImage: "eye.slash")
                     }
+                    .listRowBackground(t.card)
 
                     Toggle(isOn: Binding(
                         get: { store.settings.privacyAutoLockOnBackground },
@@ -175,10 +197,11 @@ struct SettingsView: View {
                     )) {
                         Label("切后台自动重新隐藏", systemImage: "lock.rotation")
                     }
+                    .listRowBackground(t.card)
                 } header: {
                     Text("隐私保护")
                 } footer: {
-                    Text("开启后，进入应用时所有金额将以 ¥**** 脱敏显示，点击左上角眼睛图标可随时切换。")
+                    Text("开启后，进入应用时所有金额将以 ¥•••• 脱敏显示，点击左上角眼睛图标可随时切换。")
                 }
 
                 Section("自动化与提醒") {
@@ -193,6 +216,7 @@ struct SettingsView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                    .listRowBackground(t.card)
 
                     Toggle(isOn: Binding(
                         get: { store.settings.dailyReminderEnabled },
@@ -202,6 +226,7 @@ struct SettingsView: View {
                     )) {
                         Label("每日记账提醒", systemImage: "bell.badge")
                     }
+                    .listRowBackground(t.card)
 
                     if store.settings.dailyReminderEnabled {
                         DatePicker(
@@ -209,6 +234,7 @@ struct SettingsView: View {
                             selection: $reminderTime,
                             displayedComponents: .hourAndMinute
                         )
+                        .listRowBackground(t.card)
                         .onChange(of: reminderTime) { newDate in
                             let comps = Calendar.current.dateComponents([.hour, .minute], from: newDate)
                             store.setDailyReminder(
@@ -227,14 +253,18 @@ struct SettingsView: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                    .listRowBackground(t.card)
 
                     ForEach(managedCategories) { cat in
-                        HStack {
+                        HStack(spacing: 10) {
                             Image(systemName: cat.iconName)
-                                .foregroundStyle(Color(hex: cat.colorHex))
-                                .frame(width: 24)
+                                .font(.caption)
+                                .foregroundColor(t.iconForeground)
+                                .frame(width: 28, height: 28)
+                                .background(t.iconBackground, in: RoundedRectangle(cornerRadius: 8))
                             Text(cat.name)
                         }
+                        .listRowBackground(t.card)
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                             if managedCategories.count > 1 {
                                 Button(role: .destructive) {
@@ -255,27 +285,11 @@ struct SettingsView: View {
                                 ForEach(availableIcons, id: \.self) { icon in
                                     Image(systemName: icon)
                                         .font(.body)
-                                        .foregroundStyle(selectedIcon == icon ? .white : .primary)
+                                        .foregroundColor(selectedIcon == icon ? t.accentText : t.iconForeground)
                                         .frame(width: 32, height: 32)
-                                        .background(selectedIcon == icon ? Color(hex: selectedColor) : Color.secondary.opacity(0.15), in: Circle())
+                                        .background(selectedIcon == icon ? t.accent : t.iconBackground, in: RoundedRectangle(cornerRadius: 9))
                                         .onTapGesture {
                                             selectedIcon = icon
-                                        }
-                                }
-                            }
-                        }
-
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 10) {
-                                ForEach(availableColors, id: \.self) { hex in
-                                    Circle()
-                                        .fill(Color(hex: hex))
-                                        .frame(width: 24, height: 24)
-                                        .overlay(
-                                            Circle().stroke(Color.primary, lineWidth: selectedColor == hex ? 2 : 0)
-                                        )
-                                        .onTapGesture {
-                                            selectedColor = hex
                                         }
                                 }
                             }
@@ -295,6 +309,7 @@ struct SettingsView: View {
                         .disabled(newCategoryName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                     .padding(.vertical, 4)
+                    .listRowBackground(t.card)
                 }
 
                 Section {
@@ -305,12 +320,14 @@ struct SettingsView: View {
                     } label: {
                         Label("导出完整 JSON 备份", systemImage: "externaldrive.badge.icloud")
                     }
+                    .listRowBackground(t.card)
 
                     Button {
                         showingBackupImporter = true
                     } label: {
                         Label("从 JSON 备份恢复", systemImage: "arrow.down.doc")
                     }
+                    .listRowBackground(t.card)
 
                     Button {
                         if let csvURL = store.exportCSV() {
@@ -319,6 +336,7 @@ struct SettingsView: View {
                     } label: {
                         Label("导出全部账单为 CSV", systemImage: "square.and.arrow.up")
                     }
+                    .listRowBackground(t.card)
 
                     if !store.noteHistory.isEmpty {
                         Button(role: .destructive) {
@@ -326,14 +344,17 @@ struct SettingsView: View {
                         } label: {
                             Label("清空历史备注 (\(store.noteHistory.count))", systemImage: "trash")
                         }
+                        .listRowBackground(t.card)
                     }
                 } header: {
                     Text("数据备份与清理")
                 } footer: {
-                    Text("JSON 备份包含全部账单、分类、预算、周期规则与历史备注，可用于换机恢复；CSV 可用 Excel 直接打开。\n当前版本：V1.3.1")
+                    Text("JSON 备份包含全部账单、分类、预算、周期规则与历史备注，可用于换机恢复；CSV 可用 Excel 直接打开。\n当前版本：V1.3.2")
                 }
             }
+            .background(t.canvas.ignoresSafeArea())
             .navigationTitle("设置")
+            .navigationBarTitleDisplayMode(.inline)
             .onChange(of: store.isAmountHidden) { hidden in
                 if hidden {
                     isInputFocused = false

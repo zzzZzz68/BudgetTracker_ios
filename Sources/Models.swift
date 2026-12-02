@@ -161,6 +161,7 @@ struct BudgetSettings: Codable {
     var dailyReminderMinute: Int = 0
     var privacyModeDefaultOn: Bool = true
     var privacyAutoLockOnBackground: Bool = true
+    var appTheme: AppTheme = .minimal
     /// Keyed by "yyyy-MM", e.g. "2026-11"
     var monthlyOverrides: [String: Double] = [:]
 
@@ -174,6 +175,7 @@ struct BudgetSettings: Codable {
         dailyReminderMinute: Int = 0,
         privacyModeDefaultOn: Bool = true,
         privacyAutoLockOnBackground: Bool = true,
+        appTheme: AppTheme = .minimal,
         monthlyOverrides: [String: Double] = [:]
     ) {
         self.defaultMonthlyLimit = defaultMonthlyLimit
@@ -185,6 +187,7 @@ struct BudgetSettings: Codable {
         self.dailyReminderMinute = dailyReminderMinute
         self.privacyModeDefaultOn = privacyModeDefaultOn
         self.privacyAutoLockOnBackground = privacyAutoLockOnBackground
+        self.appTheme = appTheme
         self.monthlyOverrides = monthlyOverrides
     }
 
@@ -198,6 +201,7 @@ struct BudgetSettings: Codable {
         case dailyReminderMinute
         case privacyModeDefaultOn
         case privacyAutoLockOnBackground
+        case appTheme
         case monthlyOverrides
     }
 
@@ -212,6 +216,7 @@ struct BudgetSettings: Codable {
         dailyReminderMinute = try container.decodeIfPresent(Int.self, forKey: .dailyReminderMinute) ?? 0
         privacyModeDefaultOn = try container.decodeIfPresent(Bool.self, forKey: .privacyModeDefaultOn) ?? true
         privacyAutoLockOnBackground = try container.decodeIfPresent(Bool.self, forKey: .privacyAutoLockOnBackground) ?? true
+        appTheme = try container.decodeIfPresent(AppTheme.self, forKey: .appTheme) ?? .minimal
         monthlyOverrides = try container.decodeIfPresent([String: Double].self, forKey: .monthlyOverrides) ?? [:]
     }
 }

@@ -44,58 +44,74 @@ struct SettingsView: View {
                     HStack {
                         Text("默认月度基础预算 (¥)")
                         Spacer()
-                        TextField("3000", text: $defaultBudgetText)
-                            .keyboardType(.decimalPad)
-                            .multilineTextAlignment(.trailing)
-                            .frame(width: 120)
-                            .focused($isInputFocused)
+                        if store.isAmountHidden {
+                            Text("¥****")
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        } else {
+                            TextField("3000", text: $defaultBudgetText)
+                                .keyboardType(.decimalPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 120)
+                                .focused($isInputFocused)
+                        }
                     }
 
-                    Button("保存默认预算") {
-                        isInputFocused = false
-                        if let val = parseNonNegativeAmount(defaultBudgetText) {
-                            store.setDefaultMonthlyLimit(val)
-                            defaultBudgetText = String(format: "%.0f", val)
-                            showBanner("已保存默认预算")
-                        } else {
-                            activeAlert = .info(title: "输入有误", message: "请输入大于或等于 0 的有效数字金额。")
+                    if !store.isAmountHidden {
+                        Button("保存默认预算") {
+                            isInputFocused = false
+                            if let val = parseNonNegativeAmount(defaultBudgetText) {
+                                store.setDefaultMonthlyLimit(val)
+                                defaultBudgetText = String(format: "%.0f", val)
+                                showBanner("已保存默认预算")
+                            } else {
+                                activeAlert = .info(title: "输入有误", message: "请输入大于或等于 0 的有效数字金额。")
+                            }
                         }
                     }
                 } header: {
                     Text("全局预算设置")
                 } footer: {
-                    Text("每个自然月默认使用的基础花费上限（入账追加额度会在此基础上累加）。")
+                    Text(store.isAmountHidden ? "隐私模式下已隐藏预算金额，点击左上角图标解锁后可修改。" : "每个自然月默认使用的基础花费上限（入账追加额度会在此基础上累加）。")
                 }
 
                 Section {
                     HStack {
                         Text("\(DateHelper.displayMonth(for: selectedMonth)) 基础预算")
                         Spacer()
-                        TextField("跟随默认", text: $customMonthBudgetText)
-                            .keyboardType(.decimalPad)
-                            .multilineTextAlignment(.trailing)
-                            .frame(width: 120)
-                            .focused($isInputFocused)
+                        if store.isAmountHidden {
+                            Text(store.hasCustomBudget(for: selectedMonth) ? "¥****" : "跟随默认")
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        } else {
+                            TextField("跟随默认", text: $customMonthBudgetText)
+                                .keyboardType(.decimalPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(width: 120)
+                                .focused($isInputFocused)
+                        }
                     }
 
-                    HStack {
-                        Button("应用本月预算") {
-                            isInputFocused = false
-                            if let val = parseNonNegativeAmount(customMonthBudgetText) {
-                                store.setCustomMonthlyLimit(val, for: selectedMonth)
-                                customMonthBudgetText = String(format: "%.0f", val)
-                                showBanner("已更新本月预算")
-                            } else {
-                                activeAlert = .info(title: "输入有误", message: "请输入大于或等于 0 的有效数字金额。")
-                            }
-                        }
-                        Spacer()
-                        if store.hasCustomBudget(for: selectedMonth) {
-                            Button("恢复默认", role: .destructive) {
+                    if !store.isAmountHidden {
+                        HStack {
+                            Button("应用本月预算") {
                                 isInputFocused = false
-                                store.setCustomMonthlyLimit(nil, for: selectedMonth)
-                                customMonthBudgetText = ""
-                                showBanner("已恢复默认预算")
+                                if let val = parseNonNegativeAmount(customMonthBudgetText) {
+                                    store.setCustomMonthlyLimit(val, for: selectedMonth)
+                                    customMonthBudgetText = String(format: "%.0f", val)
+                                    showBanner("已更新本月预算")
+                                } else {
+                                    activeAlert = .info(title: "输入有误", message: "请输入大于或等于 0 的有效数字金额。")
+                                }
+                            }
+                            Spacer()
+                            if store.hasCustomBudget(for: selectedMonth) {
+                                Button("恢复默认", role: .destructive) {
+                                    isInputFocused = false
+                                    store.setCustomMonthlyLimit(nil, for: selectedMonth)
+                                    customMonthBudgetText = ""
+                                    showBanner("已恢复默认预算")
+                                }
                             }
                         }
                     }
@@ -143,6 +159,26 @@ struct SettingsView: View {
                     }
                 } header: {
                     Text("预警与入账默认设置")
+                }
+
+                Section {
+                    Toggle(isOn: Binding(
+                        get: { store.settings.privacyModeDefaultOn },
+                        set: { store.setPrivacyModeDefaultOn($0) }
+                    )) {
+                        Label("启动时默认隐藏金额", systemImage: "eye.slash")
+                    }
+
+                    Toggle(isOn: Binding(
+                        get: { store.settings.privacyAutoLockOnBackground },
+                        set: { store.setPrivacyAutoLockOnBackground($0) }
+                    )) {
+                        Label("切后台自动重新隐藏", systemImage: "lock.rotation")
+                    }
+                } header: {
+                    Text("隐私保护")
+                } footer: {
+                    Text("开启后，进入应用时所有金额将以 ¥**** 脱敏显示，点击左上角眼睛图标可随时切换。")
                 }
 
                 Section("自动化与提醒") {
@@ -294,11 +330,19 @@ struct SettingsView: View {
                 } header: {
                     Text("数据备份与清理")
                 } footer: {
-                    Text("JSON 备份包含全部账单、分类、预算、周期规则与历史备注，可用于换机恢复；CSV 可用 Excel 直接打开。")
+                    Text("JSON 备份包含全部账单、分类、预算、周期规则与历史备注，可用于换机恢复；CSV 可用 Excel 直接打开。\n当前版本：V1.3.1")
                 }
             }
             .navigationTitle("设置")
+            .onChange(of: store.isAmountHidden) { hidden in
+                if hidden {
+                    isInputFocused = false
+                }
+            }
             .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    PrivacyToggleButton()
+                }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
                     Button("完成") {

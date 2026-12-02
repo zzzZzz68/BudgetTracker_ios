@@ -55,7 +55,7 @@ struct RecurringRulesView: View {
 
                             Spacer()
 
-                            Text(String(format: "%@¥%.2f", rule.type == .income ? "+" : "-", rule.amount))
+                            Text(store.displayAmount(rule.amount, showPositiveSign: rule.type == .income, showNegativeSign: rule.type == .expense))
                                 .font(.subheadline.weight(.semibold).monospacedDigit())
                                 .foregroundColor(rule.type == .income ? .green : .primary)
 

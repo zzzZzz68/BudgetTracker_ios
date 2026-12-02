@@ -9,6 +9,7 @@ final class BudgetStore: ObservableObject {
     @Published var noteHistory: [NoteHistoryItem] = []
     @Published var recurringRules: [RecurringRule] = []
     @Published var lastAutoAppliedCount: Int = 0
+    @Published var isAmountHidden: Bool = true
 
     private let fileManager = FileManager.default
 
@@ -24,6 +25,7 @@ final class BudgetStore: ObservableObject {
 
     init() {
         loadAll()
+        isAmountHidden = settings.privacyModeDefaultOn
         lastAutoAppliedCount = applyDueRecurringRules()
     }
 
@@ -367,6 +369,54 @@ final class BudgetStore: ObservableObject {
         }
     }
 
+    // MARK: - Privacy Mode Operations
+
+    func togglePrivacyMode() {
+        isAmountHidden.toggle()
+    }
+
+    func lockPrivacyOnBackground() {
+        if settings.privacyAutoLockOnBackground {
+            isAmountHidden = true
+        }
+    }
+
+    func setPrivacyModeDefaultOn(_ enabled: Bool) {
+        settings.privacyModeDefaultOn = enabled
+        saveJSON(settings, to: settingsURL)
+    }
+
+    func setPrivacyAutoLockOnBackground(_ enabled: Bool) {
+        settings.privacyAutoLockOnBackground = enabled
+        saveJSON(settings, to: settingsURL)
+    }
+
+    func displayAmount(
+        _ value: Double,
+        showPositiveSign: Bool = false,
+        showNegativeSign: Bool = false
+    ) -> String {
+        let sign: String
+        if showPositiveSign {
+            sign = "+"
+        } else if showNegativeSign {
+            sign = "-"
+        } else {
+            sign = ""
+        }
+        if isAmountHidden {
+            return "\(sign)¥****"
+        }
+        return String(format: "%@¥%.2f", sign, abs(value))
+    }
+
+    func displayIntegerAmount(_ value: Double) -> String {
+        if isAmountHidden {
+            return "¥****"
+        }
+        return String(format: "¥%.0f", value)
+    }
+
     // MARK: - Category Operations
 
     func categories(for type: TransactionType) -> [ExpenseCategory] {
@@ -625,6 +675,20 @@ final class BudgetStore: ObservableObject {
             saveAllData()
             return "已合并导入 \(newTransactions.count) 条新账单。"
         }
+    }
+}
+
+struct PrivacyToggleButton: View {
+    @EnvironmentObject private var store: BudgetStore
+
+    var body: some View {
+        Button {
+            store.togglePrivacyMode()
+        } label: {
+            Image(systemName: store.isAmountHidden ? "eye.slash.fill" : "eye.fill")
+                .foregroundColor(store.isAmountHidden ? .secondary : .accentColor)
+        }
+        .accessibilityLabel(store.isAmountHidden ? "显示金额" : "隐藏金额")
     }
 }
 

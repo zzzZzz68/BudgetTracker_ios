@@ -146,11 +146,11 @@ struct HomeView: View {
                                     Spacer()
                                     HStack(spacing: 8) {
                                         if group.incomeTotal > 0 {
-                                            Text(String(format: "+¥%.2f", group.incomeTotal))
+                                            Text(store.displayAmount(group.incomeTotal, showPositiveSign: true))
                                                 .foregroundColor(.green)
                                         }
                                         if group.expenseTotal > 0 {
-                                            Text(String(format: "-¥%.2f", group.expenseTotal))
+                                            Text(store.displayAmount(group.expenseTotal, showNegativeSign: true))
                                         }
                                     }
                                     .font(.caption.weight(.medium))
@@ -170,6 +170,9 @@ struct HomeView: View {
                 .searchable(text: $searchText, prompt: "搜索备注或分类")
                 .navigationTitle("轻记账")
                 .toolbar {
+                    ToolbarItem(placement: .navigationBarLeading) {
+                        PrivacyToggleButton()
+                    }
                     ToolbarItem(placement: .navigationBarTrailing) {
                         monthSelector
                     }
@@ -299,7 +302,7 @@ struct HomeView: View {
                             Text(remainingMonth >= 0 ? "本月剩余可用" : "本月已超支")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                            Text(String(format: "¥%.2f", abs(remainingMonth)))
+                            Text(store.displayAmount(remainingMonth))
                                 .font(.system(size: 30, weight: .bold, design: .rounded))
                                 .foregroundStyle(remainingMonth >= 0 ? Color.primary : Color.red)
                         }
@@ -311,7 +314,7 @@ struct HomeView: View {
                                 Text("含入账追加")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
-                                Text(String(format: "+¥%.2f", incomeAddition))
+                                Text(store.displayAmount(incomeAddition, showPositiveSign: true))
                                     .font(.subheadline.weight(.semibold).monospacedDigit())
                                     .foregroundColor(.green)
                             }
@@ -321,9 +324,9 @@ struct HomeView: View {
                     progressBar(ratio: monthUsageRatio, color: monthColor, height: 10)
 
                     HStack {
-                        Text(String(format: "月已花 ¥%.2f", totalSpent))
+                        Text("月已花 \(store.displayAmount(totalSpent))")
                         Spacer()
-                        Text(String(format: "有效预算 ¥%.2f (%.0f%%)", effectiveBudgetLimit, monthUsageRatio * 100))
+                        Text("有效预算 \(store.displayAmount(effectiveBudgetLimit)) (\(Int((monthUsageRatio * 100).rounded()))%)")
                     }
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
@@ -339,11 +342,11 @@ struct HomeView: View {
                                 .font(.subheadline.weight(.semibold))
                             Spacer()
                             if todayRemaining >= 0 {
-                                Text(String(format: "今日剩余 ¥%.2f", todayRemaining))
+                                Text("今日剩余 \(store.displayAmount(todayRemaining))")
                                     .font(.subheadline.weight(.semibold).monospacedDigit())
                                     .foregroundColor(dayColor)
                             } else {
-                                Text(String(format: "今日已超支 ¥%.2f", abs(todayRemaining)))
+                                Text("今日已超支 \(store.displayAmount(todayRemaining))")
                                     .font(.subheadline.weight(.semibold).monospacedDigit())
                                     .foregroundColor(.red)
                             }
@@ -352,12 +355,12 @@ struct HomeView: View {
                         progressBar(ratio: todayUsageRatio, color: dayColor, height: 8)
 
                         HStack {
-                            Text(String(format: "今日已花 ¥%.2f", todaySpent))
+                            Text("今日已花 \(store.displayAmount(todaySpent))")
                             Spacer()
                             if todayLimit > 0 {
-                                Text(String(format: "今日可用 ¥%.2f (%.0f%%)", todayLimit, todayUsageRatio * 100))
+                                Text("今日可用 \(store.displayAmount(todayLimit)) (\(Int((todayUsageRatio * 100).rounded()))%)")
                             } else {
-                                Text("今日可用 ¥0.00")
+                                Text("今日可用 \(store.displayAmount(0))")
                             }
                         }
                         .font(.caption.monospacedDigit())
@@ -448,11 +451,11 @@ struct HomeView: View {
             Spacer()
 
             if item.type == .income {
-                Text(String(format: "+¥%.2f", item.amount))
+                Text(store.displayAmount(item.amount, showPositiveSign: true))
                     .font(.body.weight(.semibold).monospacedDigit())
                     .foregroundColor(.green)
             } else {
-                Text(String(format: "-¥%.2f", item.amount))
+                Text(store.displayAmount(item.amount, showNegativeSign: true))
                     .font(.body.weight(.semibold).monospacedDigit())
             }
         }
@@ -465,7 +468,8 @@ struct HomeView: View {
             parts.append(item.note)
         }
         if item.type == .income, let ratio = item.budgetContributionRatio, ratio > 0 {
-            parts.append("\(Int((ratio * 100).rounded()))% 计入额度 (+\(String(format: "¥%.2f", item.addedBudgetAmount)))")
+            let addedText = store.displayAmount(item.addedBudgetAmount, showPositiveSign: true)
+            parts.append("\(Int((ratio * 100).rounded()))% 计入额度 (\(addedText))")
         }
         return parts.joined(separator: " · ")
     }

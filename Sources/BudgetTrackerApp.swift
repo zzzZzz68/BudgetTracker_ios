@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct BudgetTrackerApp: App {
     @StateObject private var store = BudgetStore()
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selectedMonth: Date = Date()
 
     var body: some Scene {
@@ -24,6 +25,11 @@ struct BudgetTrackerApp: App {
                     }
             }
             .environmentObject(store)
+            .onChange(of: scenePhase) { newPhase in
+                if newPhase == .background {
+                    store.lockPrivacyOnBackground()
+                }
+            }
         }
     }
 }

@@ -57,7 +57,7 @@ struct StatsView: View {
                                 Text("本月总支出")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
-                                Text(String(format: "¥%.2f", totalSpent))
+                                Text(store.displayAmount(totalSpent))
                                     .font(.title2.bold().monospacedDigit())
                             }
                             Spacer()
@@ -65,7 +65,7 @@ struct StatsView: View {
                                 Text("本月总入账")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
-                                Text(String(format: "+¥%.2f", totalIncome))
+                                Text(store.displayAmount(totalIncome, showPositiveSign: true))
                                     .font(.title2.bold().monospacedDigit())
                                     .foregroundColor(.green)
                             }
@@ -78,7 +78,7 @@ struct StatsView: View {
                                 Text("本月净结余")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
-                                Text(String(format: "%@¥%.2f", netBalance >= 0 ? "+" : "-", abs(netBalance)))
+                                Text(store.displayAmount(netBalance, showPositiveSign: netBalance >= 0, showNegativeSign: netBalance < 0))
                                     .font(.headline.monospacedDigit())
                                     .foregroundColor(netBalance >= 0 ? .green : .red)
                             }
@@ -87,7 +87,7 @@ struct StatsView: View {
                                 Text("日均支出")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
-                                Text(String(format: "¥%.2f", avgDailyExpense))
+                                Text(store.displayAmount(avgDailyExpense))
                                     .font(.headline.monospacedDigit())
                             }
                         }
@@ -101,7 +101,7 @@ struct StatsView: View {
                                         Text("有效预算构成")
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
-                                        Text(String(format: "基础 ¥%.0f + 追加 ¥%.0f", baseBudget, incomeAddition))
+                                        Text("基础 \(store.displayIntegerAmount(baseBudget)) + 追加 \(store.displayIntegerAmount(incomeAddition))")
                                             .font(.caption.weight(.medium).monospacedDigit())
                                     }
                                 }
@@ -112,7 +112,7 @@ struct StatsView: View {
                                         Text("最大单笔")
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
-                                        Text(String(format: "%@ ¥%.2f", cat.name, maxItem.amount))
+                                        Text("\(cat.name) \(store.displayAmount(maxItem.amount))")
                                             .font(.caption.weight(.medium).monospacedDigit())
                                     }
                                 }
@@ -159,7 +159,7 @@ struct StatsView: View {
                                         Text(item.category.name)
                                             .font(.body.weight(.medium))
                                         Spacer()
-                                        Text(String(format: "¥%.2f", item.amount))
+                                        Text(store.displayAmount(item.amount))
                                             .font(.body.weight(.semibold).monospacedDigit())
                                         Text(String(format: "(%.1f%%)", item.ratio * 100))
                                             .font(.caption.monospacedDigit())
@@ -190,6 +190,9 @@ struct StatsView: View {
                 inspectedDay = nil
             }
             .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    PrivacyToggleButton()
+                }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     HStack(spacing: 8) {
                         Button {
@@ -218,7 +221,7 @@ struct StatsView: View {
             HStack {
                 if let day = inspectedDay,
                    let match = dailyTotals.first(where: { $0.day == day }) {
-                    Text(String(format: "%d日支出：¥%.2f", day, match.amount))
+                    Text("\(day)日支出：\(store.displayAmount(match.amount))")
                         .font(.caption.weight(.semibold).monospacedDigit())
                         .foregroundColor(.accentColor)
                 } else {
@@ -228,7 +231,7 @@ struct StatsView: View {
                 }
                 Spacer()
                 if avgDailyExpense > 0 {
-                    Text(String(format: "日均 ¥%.0f", avgDailyExpense))
+                    Text("日均 \(store.displayIntegerAmount(avgDailyExpense))")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.orange)
                 }
@@ -324,7 +327,7 @@ private struct CategoryDetailView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Text(String(format: "%@¥%.2f", type == .income ? "+" : "-", totalAmount))
+                    Text(store.displayAmount(totalAmount, showPositiveSign: type == .income, showNegativeSign: type == .expense))
                         .font(.headline.monospacedDigit())
                         .foregroundColor(type == .income ? .green : .primary)
                 }
@@ -352,7 +355,7 @@ private struct CategoryDetailView: View {
                                 }
                             }
                             Spacer()
-                            Text(String(format: "%@¥%.2f", type == .income ? "+" : "-", item.amount))
+                            Text(store.displayAmount(item.amount, showPositiveSign: type == .income, showNegativeSign: type == .expense))
                                 .font(.body.weight(.semibold).monospacedDigit())
                                 .foregroundColor(type == .income ? .green : .primary)
                         }

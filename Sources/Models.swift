@@ -159,6 +159,8 @@ struct BudgetSettings: Codable {
     var dailyReminderEnabled: Bool = false
     var dailyReminderHour: Int = 21
     var dailyReminderMinute: Int = 0
+    var privacyModeDefaultOn: Bool = true
+    var privacyAutoLockOnBackground: Bool = true
     /// Keyed by "yyyy-MM", e.g. "2026-11"
     var monthlyOverrides: [String: Double] = [:]
 
@@ -170,6 +172,8 @@ struct BudgetSettings: Codable {
         dailyReminderEnabled: Bool = false,
         dailyReminderHour: Int = 21,
         dailyReminderMinute: Int = 0,
+        privacyModeDefaultOn: Bool = true,
+        privacyAutoLockOnBackground: Bool = true,
         monthlyOverrides: [String: Double] = [:]
     ) {
         self.defaultMonthlyLimit = defaultMonthlyLimit
@@ -179,6 +183,8 @@ struct BudgetSettings: Codable {
         self.dailyReminderEnabled = dailyReminderEnabled
         self.dailyReminderHour = dailyReminderHour
         self.dailyReminderMinute = dailyReminderMinute
+        self.privacyModeDefaultOn = privacyModeDefaultOn
+        self.privacyAutoLockOnBackground = privacyAutoLockOnBackground
         self.monthlyOverrides = monthlyOverrides
     }
 
@@ -190,6 +196,8 @@ struct BudgetSettings: Codable {
         case dailyReminderEnabled
         case dailyReminderHour
         case dailyReminderMinute
+        case privacyModeDefaultOn
+        case privacyAutoLockOnBackground
         case monthlyOverrides
     }
 
@@ -202,6 +210,8 @@ struct BudgetSettings: Codable {
         dailyReminderEnabled = try container.decodeIfPresent(Bool.self, forKey: .dailyReminderEnabled) ?? false
         dailyReminderHour = try container.decodeIfPresent(Int.self, forKey: .dailyReminderHour) ?? 21
         dailyReminderMinute = try container.decodeIfPresent(Int.self, forKey: .dailyReminderMinute) ?? 0
+        privacyModeDefaultOn = try container.decodeIfPresent(Bool.self, forKey: .privacyModeDefaultOn) ?? true
+        privacyAutoLockOnBackground = try container.decodeIfPresent(Bool.self, forKey: .privacyAutoLockOnBackground) ?? true
         monthlyOverrides = try container.decodeIfPresent([String: Double].self, forKey: .monthlyOverrides) ?? [:]
     }
 }

@@ -15,6 +15,12 @@ struct AddExpenseView: View {
     @State private var showValidationError = false
     @State private var didApplyDefaultRatio = false
 
+    private enum FocusField {
+        case amount
+        case note
+    }
+    @FocusState private var focusedField: FocusField?
+
     init(editingRecord: TransactionRecord? = nil, defaultDate: Date = Date()) {
         self.editingRecord = editingRecord
         if let record = editingRecord {
@@ -78,6 +84,7 @@ struct AddExpenseView: View {
                         TextField("0.00", text: $amountText)
                             .font(.system(size: 32, weight: .bold, design: .rounded))
                             .keyboardType(.decimalPad)
+                            .focused($focusedField, equals: .amount)
                     }
                     .padding(.vertical, 4)
                 }
@@ -159,6 +166,7 @@ struct AddExpenseView: View {
 
                     HStack {
                         TextField("备注（选填）", text: $note)
+                            .focused($focusedField, equals: .note)
                         if !note.isEmpty {
                             Button {
                                 note = ""
@@ -209,6 +217,9 @@ struct AddExpenseView: View {
                 if editingRecord == nil && !didApplyDefaultRatio {
                     contributionRatio = store.settings.defaultIncomeContributionRatio
                     didApplyDefaultRatio = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        focusedField = .amount
+                    }
                 }
             }
             .toolbar {
@@ -222,6 +233,12 @@ struct AddExpenseView: View {
                         save()
                     }
                     .font(.body.weight(.semibold))
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("完成") {
+                        focusedField = nil
+                    }
                 }
             }
             .alert("请输入有效金额", isPresented: $showValidationError) {

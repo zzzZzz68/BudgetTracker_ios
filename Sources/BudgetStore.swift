@@ -7,6 +7,8 @@ final class BudgetStore: ObservableObject {
     @Published var categories: [ExpenseCategory] = ExpenseCategory.defaults
     @Published var settings: BudgetSettings = BudgetSettings()
     @Published var noteHistory: [NoteHistoryItem] = []
+    @Published var recurringRules: [RecurringRule] = []
+    @Published var lastAutoAppliedCount: Int = 0
 
     private let fileManager = FileManager.default
 
@@ -18,9 +20,11 @@ final class BudgetStore: ObservableObject {
     private var categoriesURL: URL { documentsDirectory.appendingPathComponent("categories.json") }
     private var settingsURL: URL { documentsDirectory.appendingPathComponent("budget_settings.json") }
     private var noteHistoryURL: URL { documentsDirectory.appendingPathComponent("note_history.json") }
+    private var recurringRulesURL: URL { documentsDirectory.appendingPathComponent("recurring_rules.json") }
 
     init() {
         loadAll()
+        lastAutoAppliedCount = applyDueRecurringRules()
     }
 
     // MARK: - Persistence
@@ -53,6 +57,10 @@ final class BudgetStore: ObservableObject {
             noteHistory = loadedHistory
         } else if !transactions.isEmpty {
             seedNoteHistoryFromExistingTransactions()
+        }
+
+        if let loadedRules: [RecurringRule] = loadJSON(from: recurringRulesURL) {
+            recurringRules = loadedRules
         }
     }
 
@@ -107,6 +115,14 @@ final class BudgetStore: ObservableObject {
         }
     }
 
+    private func saveAllData() {
+        saveJSON(transactions, to: transactionsURL)
+        saveJSON(categories, to: categoriesURL)
+        saveJSON(settings, to: settingsURL)
+        saveJSON(noteHistory, to: noteHistoryURL)
+        saveJSON(recurringRules, to: recurringRulesURL)
+    }
+
     // MARK: - Transaction Operations
 
     func addTransaction(
@@ -144,6 +160,13 @@ final class BudgetStore: ObservableObject {
 
     func deleteTransaction(_ record: TransactionRecord) {
         transactions.removeAll { $0.id == record.id }
+        saveJSON(transactions, to: transactionsURL)
+    }
+
+    func restoreTransaction(_ record: TransactionRecord) {
+        guard !transactions.contains(where: { $0.id == record.id }) else { return }
+        transactions.append(record)
+        transactions.sort { $0.date > $1.date }
         saveJSON(transactions, to: transactionsURL)
     }
 
@@ -217,7 +240,77 @@ final class BudgetStore: ObservableObject {
         saveJSON(noteHistory, to: noteHistoryURL)
     }
 
-    // MARK: - Budget Operations
+    // MARK: - Recurring Rules Operations
+
+    func addRecurringRule(_ rule: RecurringRule) {
+        recurringRules.append(rule)
+        saveJSON(recurringRules, to: recurringRulesURL)
+        let applied = applyDueRecurringRules()
+        if applied > 0 {
+            lastAutoAppliedCount += applied
+        }
+    }
+
+    func updateRecurringRule(_ updated: RecurringRule) {
+        guard let idx = recurringRules.firstIndex(where: { $0.id == updated.id }) else { return }
+        recurringRules[idx] = updated
+        saveJSON(recurringRules, to: recurringRulesURL)
+    }
+
+    func deleteRecurringRule(_ rule: RecurringRule) {
+        recurringRules.removeAll { $0.id == rule.id }
+        saveJSON(recurringRules, to: recurringRulesURL)
+    }
+
+    @discardableResult
+    func applyDueRecurringRules(now: Date = Date()) -> Int {
+        let calendar = Calendar.current
+        let currentYearMonth = DateHelper.yearMonthKey(for: now)
+        let currentDay = calendar.component(.day, from: now)
+        let maxDayInMonth = DateHelper.daysInMonth(containing: now)
+
+        var addedCount = 0
+        var didModifyRules = false
+
+        for index in recurringRules.indices {
+            guard recurringRules[index].isEnabled else { continue }
+            guard recurringRules[index].lastTriggeredYearMonth != currentYearMonth else { continue }
+
+            let targetDay = min(max(recurringRules[index].dayOfMonth, 1), maxDayInMonth)
+            guard currentDay >= targetDay else { continue }
+
+            var comps = calendar.dateComponents([.year, .month], from: now)
+            comps.day = targetDay
+            comps.hour = 9
+            comps.minute = 0
+            let triggerDate = calendar.date(from: comps) ?? now
+
+            let rule = recurringRules[index]
+            let record = TransactionRecord(
+                type: rule.type,
+                amount: rule.amount,
+                categoryId: rule.categoryId,
+                budgetContributionRatio: rule.type == .income ? rule.budgetContributionRatio : nil,
+                date: triggerDate,
+                note: rule.note
+            )
+            transactions.append(record)
+            recurringRules[index].lastTriggeredYearMonth = currentYearMonth
+            addedCount += 1
+            didModifyRules = true
+        }
+
+        if addedCount > 0 {
+            transactions.sort { $0.date > $1.date }
+            saveJSON(transactions, to: transactionsURL)
+        }
+        if didModifyRules {
+            saveJSON(recurringRules, to: recurringRulesURL)
+        }
+        return addedCount
+    }
+
+    // MARK: - Budget & Reminder Operations
 
     func baseBudgetLimit(for month: Date) -> Double {
         let key = DateHelper.yearMonthKey(for: month)
@@ -262,10 +355,26 @@ final class BudgetStore: ObservableObject {
         saveJSON(settings, to: settingsURL)
     }
 
+    func setDailyReminder(enabled: Bool, hour: Int, minute: Int) {
+        settings.dailyReminderEnabled = enabled
+        settings.dailyReminderHour = hour
+        settings.dailyReminderMinute = minute
+        saveJSON(settings, to: settingsURL)
+        if enabled {
+            NotificationManager.scheduleDailyReminder(hour: hour, minute: minute)
+        } else {
+            NotificationManager.cancelDailyReminder()
+        }
+    }
+
     // MARK: - Category Operations
 
     func categories(for type: TransactionType) -> [ExpenseCategory] {
         categories.filter { $0.type == type }
+    }
+
+    func transactionCount(forCategoryId id: String) -> Int {
+        transactions.filter { $0.categoryId == id }.count
     }
 
     func category(for id: String, fallbackType: TransactionType = .expense) -> ExpenseCategory {
@@ -334,24 +443,24 @@ final class BudgetStore: ObservableObject {
 
     // MARK: - Daily Progress Calculations
 
-    func spentBeforeToday(in month: Date) -> Double {
-        let todayStart = DateHelper.startOfToday()
+    func spentBeforeToday(in month: Date, referenceDate: Date = Date()) -> Double {
+        let todayStart = DateHelper.startOfDay(for: referenceDate)
         return transactions(in: month, typeFilter: .expense)
             .filter { $0.date < todayStart }
             .reduce(0) { $0 + $1.amount }
     }
 
-    func spentToday() -> Double {
+    func spentToday(on referenceDate: Date = Date()) -> Double {
         let calendar = Calendar.current
         return transactions
-            .filter { $0.type == .expense && calendar.isDateInToday($0.date) }
+            .filter { $0.type == .expense && calendar.isDate($0.date, inSameDayAs: referenceDate) }
             .reduce(0) { $0 + $1.amount }
     }
 
-    func todayBudgetLimit(for month: Date) -> Double {
+    func todayBudgetLimit(for month: Date, referenceDate: Date = Date()) -> Double {
         let effectiveMonthBudget = budgetLimit(for: month)
-        let remainingBeforeToday = max(0, effectiveMonthBudget - spentBeforeToday(in: month))
-        let remainingDays = DateHelper.remainingDaysInMonth(containing: Date())
+        let remainingBeforeToday = max(0, effectiveMonthBudget - spentBeforeToday(in: month, referenceDate: referenceDate))
+        let remainingDays = DateHelper.remainingDaysInMonth(containing: referenceDate)
         return remainingBeforeToday / Double(remainingDays)
     }
 
@@ -385,10 +494,33 @@ final class BudgetStore: ObservableObject {
         .sorted { $0.amount > $1.amount }
     }
 
-    // MARK: - Export
+    func dailyExpenseTotals(in month: Date) -> [(day: Int, amount: Double)] {
+        let calendar = Calendar.current
+        let dayCount = DateHelper.daysInMonth(containing: month)
+        var sums = [Int: Double]()
+        for record in transactions(in: month, typeFilter: .expense) {
+            let day = calendar.component(.day, from: record.date)
+            sums[day, default: 0] += record.amount
+        }
+        return (1...dayCount).map { day in
+            (day: day, amount: sums[day] ?? 0)
+        }
+    }
+
+    func averageDailyExpense(in month: Date, referenceDate: Date = Date()) -> Double {
+        let elapsed = DateHelper.elapsedDaysInMonth(containing: month, relativeTo: referenceDate)
+        guard elapsed > 0 else { return 0 }
+        return totalSpent(in: month) / Double(elapsed)
+    }
+
+    func maxSingleExpense(in month: Date) -> TransactionRecord? {
+        transactions(in: month, typeFilter: .expense).max { $0.amount < $1.amount }
+    }
+
+    // MARK: - Export & Full Backup
 
     func exportCSV() -> URL? {
-        var csv = "日期,类型,分类,金额,计入额度比例,增加额度,备注\n"
+        var csv = "\u{FEFF}日期,类型,分类,金额,计入额度比例,增加额度,备注\n"
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH:mm"
 
@@ -410,6 +542,88 @@ final class BudgetStore: ObservableObject {
         } catch {
             print("CSV export failed: \(error)")
             return nil
+        }
+    }
+
+    func exportFullBackupJSON() -> URL? {
+        let payload = FullBackupPayload(
+            transactions: transactions,
+            categories: categories,
+            settings: settings,
+            noteHistory: noteHistory,
+            recurringRules: recurringRules
+        )
+        let filename = "轻记账备份_\(DateHelper.fileDateString()).json"
+        let backupURL = documentsDirectory.appendingPathComponent(filename)
+        do {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let data = try encoder.encode(payload)
+            try data.write(to: backupURL, options: .atomic)
+            return backupURL
+        } catch {
+            print("Backup export failed: \(error)")
+            return nil
+        }
+    }
+
+    func importBackupJSON(from url: URL, mode: BackupImportMode) throws -> String {
+        let accessGranted = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessGranted {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+
+        let data = try Data(contentsOf: url)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let payload = try decoder.decode(FullBackupPayload.self, from: data)
+
+        switch mode {
+        case .overwrite:
+            transactions = payload.transactions.sorted { $0.date > $1.date }
+            categories = payload.categories.isEmpty ? ExpenseCategory.defaults : payload.categories
+            settings = payload.settings
+            noteHistory = payload.noteHistory
+            recurringRules = payload.recurringRules
+            saveAllData()
+            return "已覆盖恢复 \(transactions.count) 条账单记录。"
+
+        case .merge:
+            let existingTxIds = Set(transactions.map { $0.id })
+            let newTransactions = payload.transactions.filter { !existingTxIds.contains($0.id) }
+            transactions.append(contentsOf: newTransactions)
+            transactions.sort { $0.date > $1.date }
+
+            let existingCatIds = Set(categories.map { $0.id })
+            let newCategories = payload.categories.filter { !existingCatIds.contains($0.id) }
+            categories.append(contentsOf: newCategories)
+
+            for (monthKey, overrideLimit) in payload.settings.monthlyOverrides {
+                if settings.monthlyOverrides[monthKey] == nil {
+                    settings.monthlyOverrides[monthKey] = overrideLimit
+                }
+            }
+
+            for incomingNote in payload.noteHistory {
+                if let idx = noteHistory.firstIndex(where: {
+                    $0.type == incomingNote.type && $0.categoryId == incomingNote.categoryId && $0.text == incomingNote.text
+                }) {
+                    noteHistory[idx].useCount = max(noteHistory[idx].useCount, incomingNote.useCount)
+                    noteHistory[idx].lastUsedAt = max(noteHistory[idx].lastUsedAt, incomingNote.lastUsedAt)
+                } else {
+                    noteHistory.append(incomingNote)
+                }
+            }
+
+            let existingRuleIds = Set(recurringRules.map { $0.id })
+            let newRules = payload.recurringRules.filter { !existingRuleIds.contains($0.id) }
+            recurringRules.append(contentsOf: newRules)
+
+            saveAllData()
+            return "已合并导入 \(newTransactions.count) 条新账单。"
         }
     }
 }

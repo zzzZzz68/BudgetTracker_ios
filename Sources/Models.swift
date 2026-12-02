@@ -139,11 +139,26 @@ struct NoteHistoryItem: Identifiable, Codable, Equatable {
     var lastUsedAt: Date
 }
 
+struct RecurringRule: Identifiable, Codable, Equatable {
+    var id: UUID = UUID()
+    var type: TransactionType = .expense
+    var amount: Double
+    var categoryId: String
+    var budgetContributionRatio: Double?
+    var dayOfMonth: Int
+    var note: String
+    var isEnabled: Bool = true
+    var lastTriggeredYearMonth: String?
+}
+
 struct BudgetSettings: Codable {
     var defaultMonthlyLimit: Double = 3000.0
     var warningRatio: Double = 0.8
     var defaultIncomeContributionRatio: Double = 0.0
     var didSeedExtendedCategories: Bool = false
+    var dailyReminderEnabled: Bool = false
+    var dailyReminderHour: Int = 21
+    var dailyReminderMinute: Int = 0
     /// Keyed by "yyyy-MM", e.g. "2026-11"
     var monthlyOverrides: [String: Double] = [:]
 
@@ -152,17 +167,30 @@ struct BudgetSettings: Codable {
         warningRatio: Double = 0.8,
         defaultIncomeContributionRatio: Double = 0.0,
         didSeedExtendedCategories: Bool = false,
+        dailyReminderEnabled: Bool = false,
+        dailyReminderHour: Int = 21,
+        dailyReminderMinute: Int = 0,
         monthlyOverrides: [String: Double] = [:]
     ) {
         self.defaultMonthlyLimit = defaultMonthlyLimit
         self.warningRatio = warningRatio
         self.defaultIncomeContributionRatio = defaultIncomeContributionRatio
         self.didSeedExtendedCategories = didSeedExtendedCategories
+        self.dailyReminderEnabled = dailyReminderEnabled
+        self.dailyReminderHour = dailyReminderHour
+        self.dailyReminderMinute = dailyReminderMinute
         self.monthlyOverrides = monthlyOverrides
     }
 
     enum CodingKeys: String, CodingKey {
-        case defaultMonthlyLimit, warningRatio, defaultIncomeContributionRatio, didSeedExtendedCategories, monthlyOverrides
+        case defaultMonthlyLimit
+        case warningRatio
+        case defaultIncomeContributionRatio
+        case didSeedExtendedCategories
+        case dailyReminderEnabled
+        case dailyReminderHour
+        case dailyReminderMinute
+        case monthlyOverrides
     }
 
     init(from decoder: Decoder) throws {
@@ -171,14 +199,72 @@ struct BudgetSettings: Codable {
         warningRatio = try container.decodeIfPresent(Double.self, forKey: .warningRatio) ?? 0.8
         defaultIncomeContributionRatio = try container.decodeIfPresent(Double.self, forKey: .defaultIncomeContributionRatio) ?? 0.0
         didSeedExtendedCategories = try container.decodeIfPresent(Bool.self, forKey: .didSeedExtendedCategories) ?? false
+        dailyReminderEnabled = try container.decodeIfPresent(Bool.self, forKey: .dailyReminderEnabled) ?? false
+        dailyReminderHour = try container.decodeIfPresent(Int.self, forKey: .dailyReminderHour) ?? 21
+        dailyReminderMinute = try container.decodeIfPresent(Int.self, forKey: .dailyReminderMinute) ?? 0
         monthlyOverrides = try container.decodeIfPresent([String: Double].self, forKey: .monthlyOverrides) ?? [:]
     }
+}
+
+struct FullBackupPayload: Codable {
+    var version: Int = 1
+    var exportedAt: Date = Date()
+    var transactions: [TransactionRecord]
+    var categories: [ExpenseCategory]
+    var settings: BudgetSettings
+    var noteHistory: [NoteHistoryItem]
+    var recurringRules: [RecurringRule]
+
+    enum CodingKeys: String, CodingKey {
+        case version, exportedAt, transactions, categories, settings, noteHistory, recurringRules
+    }
+
+    init(
+        version: Int = 1,
+        exportedAt: Date = Date(),
+        transactions: [TransactionRecord],
+        categories: [ExpenseCategory],
+        settings: BudgetSettings,
+        noteHistory: [NoteHistoryItem],
+        recurringRules: [RecurringRule]
+    ) {
+        self.version = version
+        self.exportedAt = exportedAt
+        self.transactions = transactions
+        self.categories = categories
+        self.settings = settings
+        self.noteHistory = noteHistory
+        self.recurringRules = recurringRules
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        exportedAt = try container.decodeIfPresent(Date.self, forKey: .exportedAt) ?? Date()
+        transactions = try container.decodeIfPresent([TransactionRecord].self, forKey: .transactions) ?? []
+        categories = try container.decodeIfPresent([ExpenseCategory].self, forKey: .categories) ?? ExpenseCategory.defaults
+        settings = try container.decodeIfPresent(BudgetSettings.self, forKey: .settings) ?? BudgetSettings()
+        noteHistory = try container.decodeIfPresent([NoteHistoryItem].self, forKey: .noteHistory) ?? []
+        recurringRules = try container.decodeIfPresent([RecurringRule].self, forKey: .recurringRules) ?? []
+    }
+}
+
+enum BackupImportMode {
+    case overwrite
+    case merge
 }
 
 enum DateHelper {
     private static let yearMonthFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM"
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        return formatter
+    }()
+
+    private static let fileDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
         formatter.locale = Locale(identifier: "en_US_POSIX")
         return formatter
     }()
@@ -197,8 +283,19 @@ enum DateHelper {
         return formatter
     }()
 
+    private static let timeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        return formatter
+    }()
+
     static func yearMonthKey(for date: Date) -> String {
         yearMonthFormatter.string(from: date)
+    }
+
+    static func fileDateString(for date: Date = Date()) -> String {
+        fileDateFormatter.string(from: date)
     }
 
     static func displayMonth(for date: Date) -> String {
@@ -209,17 +306,33 @@ enum DateHelper {
         dayHeaderFormatter.string(from: date)
     }
 
-    static func remainingDaysInMonth(containing date: Date) -> Int {
-        let calendar = Calendar.current
-        guard let range = calendar.range(of: .day, in: .month, for: date) else {
-            return 1
-        }
-        let today = calendar.component(.day, from: date)
-        return max(1, range.count - today + 1)
+    static func timeString(for date: Date) -> String {
+        timeFormatter.string(from: date)
     }
 
-    static func startOfToday() -> Date {
-        Calendar.current.startOfDay(for: Date())
+    static func daysInMonth(containing date: Date) -> Int {
+        Calendar.current.range(of: .day, in: .month, for: date)?.count ?? 30
+    }
+
+    static func elapsedDaysInMonth(containing month: Date, relativeTo now: Date = Date()) -> Int {
+        let calendar = Calendar.current
+        if isSameMonth(month, now) {
+            return max(1, calendar.component(.day, from: now))
+        }
+        if month < calendar.startOfDay(for: now) {
+            return daysInMonth(containing: month)
+        }
+        return 0
+    }
+
+    static func remainingDaysInMonth(containing date: Date) -> Int {
+        let total = daysInMonth(containing: date)
+        let today = Calendar.current.component(.day, from: date)
+        return max(1, total - today + 1)
+    }
+
+    static func startOfDay(for date: Date = Date()) -> Date {
+        Calendar.current.startOfDay(for: date)
     }
 
     static func shiftMonth(_ date: Date, by offset: Int) -> Date {

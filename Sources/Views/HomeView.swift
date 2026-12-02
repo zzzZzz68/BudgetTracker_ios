@@ -2,6 +2,7 @@ import SwiftUI
 
 struct HomeView: View {
     @EnvironmentObject private var store: BudgetStore
+    @Environment(\.scenePhase) private var scenePhase
     @Binding var selectedMonth: Date
 
     @State private var showingAddSheet = false
@@ -9,6 +10,9 @@ struct HomeView: View {
     @State private var selectedTypeFilter: TransactionType? = nil
     @State private var selectedCategoryFilter: String? = nil
     @State private var searchText = ""
+    @State private var currentDate = Date()
+    @State private var recentlyDeleted: TransactionRecord?
+    @State private var undoToken = UUID()
 
     private var effectiveBudgetLimit: Double {
         store.budgetLimit(for: selectedMonth)
@@ -32,11 +36,11 @@ struct HomeView: View {
     }
 
     private var todayLimit: Double {
-        store.todayBudgetLimit(for: selectedMonth)
+        store.todayBudgetLimit(for: selectedMonth, referenceDate: currentDate)
     }
 
     private var todaySpent: Double {
-        store.spentToday()
+        store.spentToday(on: currentDate)
     }
 
     private var todayRemaining: Double {
@@ -75,8 +79,25 @@ struct HomeView: View {
 
     var body: some View {
         NavigationView {
-            ZStack(alignment: .bottomTrailing) {
+            ZStack(alignment: .bottom) {
                 List {
+                    if store.lastAutoAppliedCount > 0 {
+                        Section {
+                            HStack {
+                                Image(systemName: "repeat.circle.fill")
+                                    .foregroundStyle(Color.accentColor)
+                                Text("已自动生成 \(store.lastAutoAppliedCount) 笔本月周期账单")
+                                    .font(.caption.weight(.medium))
+                                Spacer()
+                                Button("知道了") {
+                                    store.lastAutoAppliedCount = 0
+                                }
+                                .font(.caption)
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    }
+
                     Section {
                         budgetSummaryCard
                             .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
@@ -111,9 +132,9 @@ struct HomeView: View {
                                         .onTapGesture {
                                             editingTransaction = item
                                         }
-                                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                             Button(role: .destructive) {
-                                                store.deleteTransaction(item)
+                                                deleteWithUndo(item)
                                             } label: {
                                                 Label("删除", systemImage: "trash")
                                             }
@@ -141,7 +162,7 @@ struct HomeView: View {
                     }
 
                     Section {
-                        Color.clear.frame(height: 64)
+                        Color.clear.frame(height: 76)
                             .listRowBackground(Color.clear)
                     }
                 }
@@ -154,32 +175,90 @@ struct HomeView: View {
                     }
                 }
 
-                Button {
-                    showingAddSheet = true
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "plus")
-                            .font(.headline)
-                        Text("记一笔")
-                            .font(.headline)
+                HStack {
+                    if let deleted = recentlyDeleted {
+                        HStack(spacing: 12) {
+                            Text("已删除「\(store.category(for: deleted.categoryId, fallbackType: deleted.type).name)」")
+                                .font(.caption)
+                                .lineLimit(1)
+                            Button("撤销") {
+                                withAnimation {
+                                    store.restoreTransaction(deleted)
+                                    recentlyDeleted = nil
+                                }
+                            }
+                            .font(.caption.weight(.bold))
+                            .foregroundColor(.yellow)
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(Color.black.opacity(0.85), in: Capsule())
+                        .shadow(color: .black.opacity(0.18), radius: 6, x: 0, y: 3)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 13)
-                    .background(Color.accentColor, in: Capsule())
-                    .shadow(color: .black.opacity(0.18), radius: 8, x: 0, y: 4)
+
+                    Spacer()
+
+                    Button {
+                        showingAddSheet = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "plus")
+                                .font(.headline)
+                            Text("记一笔")
+                                .font(.headline)
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 13)
+                        .background(Color.accentColor, in: Capsule())
+                        .shadow(color: .black.opacity(0.18), radius: 8, x: 0, y: 4)
+                    }
                 }
-                .padding(.trailing, 20)
+                .padding(.horizontal, 20)
                 .padding(.bottom, 16)
             }
             .sheet(isPresented: $showingAddSheet) {
-                AddExpenseView(defaultDate: DateHelper.isSameMonth(selectedMonth, Date()) ? Date() : selectedMonth)
+                AddExpenseView(defaultDate: DateHelper.isSameMonth(selectedMonth, currentDate) ? Date() : selectedMonth)
             }
             .sheet(item: $editingTransaction) { item in
                 AddExpenseView(editingRecord: item)
             }
+            .onChange(of: scenePhase) { newPhase in
+                if newPhase == .active {
+                    refreshForTimeChange()
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                refreshForTimeChange()
+            }
         }
         .navigationViewStyle(.stack)
+    }
+
+    private func refreshForTimeChange() {
+        currentDate = Date()
+        let added = store.applyDueRecurringRules(now: currentDate)
+        if added > 0 {
+            store.lastAutoAppliedCount += added
+        }
+    }
+
+    private func deleteWithUndo(_ item: TransactionRecord) {
+        let token = UUID()
+        undoToken = token
+        withAnimation {
+            store.deleteTransaction(item)
+            recentlyDeleted = item
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) {
+            if undoToken == token {
+                withAnimation {
+                    recentlyDeleted = nil
+                }
+            }
+        }
     }
 
     private var monthSelector: some View {
@@ -213,7 +292,6 @@ struct HomeView: View {
                         .foregroundStyle(.secondary)
                 }
             } else {
-                // 月进度模块
                 let monthColor = colorForRatio(monthUsageRatio, hasBudget: true)
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .firstTextBaseline) {
@@ -251,8 +329,7 @@ struct HomeView: View {
                     .foregroundStyle(.secondary)
                 }
 
-                // 日进度模块（仅当前自然月展示）
-                if DateHelper.isSameMonth(selectedMonth, Date()) {
+                if DateHelper.isSameMonth(selectedMonth, currentDate) {
                     Divider()
 
                     let dayColor = colorForRatio(todayUsageRatio, hasBudget: true)
@@ -349,6 +426,7 @@ struct HomeView: View {
 
     private func transactionRow(_ item: TransactionRecord) -> some View {
         let cat = store.category(for: item.categoryId, fallbackType: item.type)
+        let timeStr = DateHelper.timeString(for: item.date)
         return HStack(spacing: 12) {
             Image(systemName: cat.iconName)
                 .font(.body)
@@ -360,19 +438,11 @@ struct HomeView: View {
                 Text(cat.name)
                     .font(.body.weight(.medium))
 
-                if item.type == .income, let ratio = item.budgetContributionRatio, ratio > 0 {
-                    let ratioText = "\(Int((ratio * 100).rounded()))% 计入额度 (+\(String(format: "¥%.2f", item.addedBudgetAmount)))"
-                    let subtext = item.note.isEmpty ? ratioText : "\(item.note) · \(ratioText)"
-                    Text(subtext)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                } else if !item.note.isEmpty {
-                    Text(item.note)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+                let subtitle = buildSubtitle(for: item, timeStr: timeStr)
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
 
             Spacer()
@@ -387,5 +457,16 @@ struct HomeView: View {
             }
         }
         .padding(.vertical, 2)
+    }
+
+    private func buildSubtitle(for item: TransactionRecord, timeStr: String) -> String {
+        var parts = [timeStr]
+        if !item.note.isEmpty {
+            parts.append(item.note)
+        }
+        if item.type == .income, let ratio = item.budgetContributionRatio, ratio > 0 {
+            parts.append("\(Int((ratio * 100).rounded()))% 计入额度 (+\(String(format: "¥%.2f", item.addedBudgetAmount)))")
+        }
+        return parts.joined(separator: " · ")
     }
 }

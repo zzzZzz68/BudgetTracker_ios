@@ -44,6 +44,15 @@ struct AddExpenseView: View {
         return max(0, Double(normalized) ?? 0)
     }
 
+    private var noteSuggestions: [NoteHistoryItem] {
+        store.suggestedNotes(
+            for: transactionType,
+            categoryId: activeCategoryId,
+            query: note,
+            limit: 12
+        )
+    }
+
     var body: some View {
         NavigationView {
             Form {
@@ -147,7 +156,51 @@ struct AddExpenseView: View {
 
                 Section("时间与备注") {
                     DatePicker("时间", selection: $date, displayedComponents: [.date, .hourAndMinute])
-                    TextField("备注（选填）", text: $note)
+
+                    HStack {
+                        TextField("备注（选填）", text: $note)
+                        if !note.isEmpty {
+                            Button {
+                                note = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    if !noteSuggestions.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(noteSuggestions) { item in
+                                    Button {
+                                        note = item.text
+                                    } label: {
+                                        Text(item.text)
+                                            .font(.caption)
+                                            .lineLimit(1)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 6)
+                                            .background(
+                                                note == item.text ? Color.accentColor : Color.secondary.opacity(0.14),
+                                                in: Capsule()
+                                            )
+                                            .foregroundStyle(note == item.text ? .white : .primary)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .contextMenu {
+                                        Button(role: .destructive) {
+                                            store.deleteNoteHistory(item)
+                                        } label: {
+                                            Label("删除此历史备注", systemImage: "trash")
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    }
                 }
             }
             .navigationTitle(editingRecord == nil ? "记一笔" : "编辑账单")

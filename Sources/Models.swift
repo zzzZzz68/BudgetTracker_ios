@@ -42,11 +42,22 @@ struct ExpenseCategory: Identifiable, Codable, Hashable {
 
     static let defaultExpenses: [ExpenseCategory] = [
         ExpenseCategory(id: "food", name: "餐饮", iconName: "fork.knife", colorHex: "#FF9500", type: .expense),
+        ExpenseCategory(id: "snacks", name: "零食饮品", iconName: "cup.and.saucer.fill", colorHex: "#FFCC00", type: .expense),
+        ExpenseCategory(id: "daily", name: "日用百货", iconName: "cart.fill", colorHex: "#30B0C7", type: .expense),
         ExpenseCategory(id: "transport", name: "交通", iconName: "tram.fill", colorHex: "#007AFF", type: .expense),
         ExpenseCategory(id: "shopping", name: "购物", iconName: "bag.fill", colorHex: "#AF52DE", type: .expense),
-        ExpenseCategory(id: "entertainment", name: "娱乐", iconName: "gamecontroller.fill", colorHex: "#FF2D55", type: .expense),
+        ExpenseCategory(id: "clothing", name: "服饰美容", iconName: "tshirt.fill", colorHex: "#FF2D55", type: .expense),
         ExpenseCategory(id: "housing", name: "住房", iconName: "house.fill", colorHex: "#5856D6", type: .expense),
-        ExpenseCategory(id: "medical", name: "医疗", iconName: "cross.case.fill", colorHex: "#34C759", type: .expense),
+        ExpenseCategory(id: "utilities", name: "水电燃气", iconName: "bolt.fill", colorHex: "#FF9F0A", type: .expense),
+        ExpenseCategory(id: "telecom", name: "通讯网费", iconName: "wifi", colorHex: "#32ADE6", type: .expense),
+        ExpenseCategory(id: "entertainment", name: "娱乐", iconName: "gamecontroller.fill", colorHex: "#BF5AF2", type: .expense),
+        ExpenseCategory(id: "study", name: "学习提升", iconName: "book.fill", colorHex: "#0A84FF", type: .expense),
+        ExpenseCategory(id: "gift", name: "人情礼物", iconName: "gift.fill", colorHex: "#FF375F", type: .expense),
+        ExpenseCategory(id: "fitness", name: "运动健身", iconName: "sportscourt.fill", colorHex: "#34C759", type: .expense),
+        ExpenseCategory(id: "digital", name: "数码配件", iconName: "desktopcomputer", colorHex: "#64D2FF", type: .expense),
+        ExpenseCategory(id: "travel", name: "旅行出游", iconName: "airplane", colorHex: "#5AC8FA", type: .expense),
+        ExpenseCategory(id: "medical", name: "医疗", iconName: "cross.case.fill", colorHex: "#30D158", type: .expense),
+        ExpenseCategory(id: "pet", name: "宠物", iconName: "pawprint.fill", colorHex: "#AC8E68", type: .expense),
         ExpenseCategory(id: "other", name: "其他", iconName: "ellipsis.circle.fill", colorHex: "#8E8E93", type: .expense)
     ]
 
@@ -57,6 +68,9 @@ struct ExpenseCategory: Identifiable, Codable, Hashable {
         ExpenseCategory(id: "redpacket", name: "红包", iconName: "envelope.fill", colorHex: "#FF3B30", type: .income),
         ExpenseCategory(id: "reimburse", name: "报销", iconName: "doc.text.fill", colorHex: "#5856D6", type: .income),
         ExpenseCategory(id: "invest", name: "理财", iconName: "chart.line.uptrend.xyaxis", colorHex: "#AF52DE", type: .income),
+        ExpenseCategory(id: "resell", name: "闲置转卖", iconName: "arrow.triangle.2.circlepath", colorHex: "#30B0C7", type: .income),
+        ExpenseCategory(id: "refund", name: "退款返现", iconName: "arrow.uturn.backward.circle.fill", colorHex: "#FF9F0A", type: .income),
+        ExpenseCategory(id: "allowance", name: "生活费/补贴", iconName: "banknote.fill", colorHex: "#30D158", type: .income),
         ExpenseCategory(id: "income_other", name: "其他收入", iconName: "plus.circle.fill", colorHex: "#8E8E93", type: .income)
     ]
 
@@ -116,10 +130,20 @@ struct TransactionRecord: Identifiable, Codable, Equatable {
     }
 }
 
+struct NoteHistoryItem: Identifiable, Codable, Equatable {
+    var id: UUID = UUID()
+    var text: String
+    var type: TransactionType
+    var categoryId: String
+    var useCount: Int
+    var lastUsedAt: Date
+}
+
 struct BudgetSettings: Codable {
     var defaultMonthlyLimit: Double = 3000.0
     var warningRatio: Double = 0.8
     var defaultIncomeContributionRatio: Double = 0.0
+    var didSeedExtendedCategories: Bool = false
     /// Keyed by "yyyy-MM", e.g. "2026-11"
     var monthlyOverrides: [String: Double] = [:]
 
@@ -127,16 +151,18 @@ struct BudgetSettings: Codable {
         defaultMonthlyLimit: Double = 3000.0,
         warningRatio: Double = 0.8,
         defaultIncomeContributionRatio: Double = 0.0,
+        didSeedExtendedCategories: Bool = false,
         monthlyOverrides: [String: Double] = [:]
     ) {
         self.defaultMonthlyLimit = defaultMonthlyLimit
         self.warningRatio = warningRatio
         self.defaultIncomeContributionRatio = defaultIncomeContributionRatio
+        self.didSeedExtendedCategories = didSeedExtendedCategories
         self.monthlyOverrides = monthlyOverrides
     }
 
     enum CodingKeys: String, CodingKey {
-        case defaultMonthlyLimit, warningRatio, defaultIncomeContributionRatio, monthlyOverrides
+        case defaultMonthlyLimit, warningRatio, defaultIncomeContributionRatio, didSeedExtendedCategories, monthlyOverrides
     }
 
     init(from decoder: Decoder) throws {
@@ -144,6 +170,7 @@ struct BudgetSettings: Codable {
         defaultMonthlyLimit = try container.decodeIfPresent(Double.self, forKey: .defaultMonthlyLimit) ?? 3000.0
         warningRatio = try container.decodeIfPresent(Double.self, forKey: .warningRatio) ?? 0.8
         defaultIncomeContributionRatio = try container.decodeIfPresent(Double.self, forKey: .defaultIncomeContributionRatio) ?? 0.0
+        didSeedExtendedCategories = try container.decodeIfPresent(Bool.self, forKey: .didSeedExtendedCategories) ?? false
         monthlyOverrides = try container.decodeIfPresent([String: Double].self, forKey: .monthlyOverrides) ?? [:]
     }
 }

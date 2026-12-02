@@ -6,6 +6,7 @@ final class BudgetStore: ObservableObject {
     @Published var transactions: [TransactionRecord] = []
     @Published var categories: [ExpenseCategory] = ExpenseCategory.defaults
     @Published var settings: BudgetSettings = BudgetSettings()
+    @Published var noteHistory: [NoteHistoryItem] = []
 
     private let fileManager = FileManager.default
 
@@ -16,6 +17,7 @@ final class BudgetStore: ObservableObject {
     private var transactionsURL: URL { documentsDirectory.appendingPathComponent("expenses.json") }
     private var categoriesURL: URL { documentsDirectory.appendingPathComponent("categories.json") }
     private var settingsURL: URL { documentsDirectory.appendingPathComponent("budget_settings.json") }
+    private var noteHistoryURL: URL { documentsDirectory.appendingPathComponent("note_history.json") }
 
     init() {
         loadAll()
@@ -27,17 +29,57 @@ final class BudgetStore: ObservableObject {
         if let loadedTransactions: [TransactionRecord] = loadJSON(from: transactionsURL) {
             transactions = loadedTransactions.sorted { $0.date > $1.date }
         }
-        if var loadedCategories: [ExpenseCategory] = loadJSON(from: categoriesURL), !loadedCategories.isEmpty {
-            // Migrate existing users who only had expense categories
-            if !loadedCategories.contains(where: { $0.type == .income }) {
-                loadedCategories.append(contentsOf: ExpenseCategory.defaultIncomes)
-                saveJSON(loadedCategories, to: categoriesURL)
-            }
-            categories = loadedCategories
-        }
         if let loadedSettings: BudgetSettings = loadJSON(from: settingsURL) {
             settings = loadedSettings
         }
+        if var loadedCategories: [ExpenseCategory] = loadJSON(from: categoriesURL), !loadedCategories.isEmpty {
+            if !settings.didSeedExtendedCategories {
+                let existingIds = Set(loadedCategories.map { $0.id })
+                let missingDefaults = ExpenseCategory.defaults.filter { !existingIds.contains($0.id) }
+                if !missingDefaults.isEmpty {
+                    loadedCategories.append(contentsOf: missingDefaults)
+                    saveJSON(loadedCategories, to: categoriesURL)
+                }
+                settings.didSeedExtendedCategories = true
+                saveJSON(settings, to: settingsURL)
+            }
+            categories = loadedCategories
+        } else {
+            settings.didSeedExtendedCategories = true
+            saveJSON(settings, to: settingsURL)
+        }
+
+        if let loadedHistory: [NoteHistoryItem] = loadJSON(from: noteHistoryURL) {
+            noteHistory = loadedHistory
+        } else if !transactions.isEmpty {
+            seedNoteHistoryFromExistingTransactions()
+        }
+    }
+
+    private func seedNoteHistoryFromExistingTransactions() {
+        var seeded: [NoteHistoryItem] = []
+        for record in transactions.sorted(by: { $0.date < $1.date }) {
+            let trimmed = record.note.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            if let idx = seeded.firstIndex(where: {
+                $0.type == record.type && $0.categoryId == record.categoryId && $0.text == trimmed
+            }) {
+                seeded[idx].useCount += 1
+                if record.date > seeded[idx].lastUsedAt {
+                    seeded[idx].lastUsedAt = record.date
+                }
+            } else {
+                seeded.append(NoteHistoryItem(
+                    text: trimmed,
+                    type: record.type,
+                    categoryId: record.categoryId,
+                    useCount: 1,
+                    lastUsedAt: record.date
+                ))
+            }
+        }
+        noteHistory = seeded
+        saveJSON(noteHistory, to: noteHistoryURL)
     }
 
     private func loadJSON<T: Decodable>(from url: URL) -> T? {
@@ -75,29 +117,104 @@ final class BudgetStore: ObservableObject {
         date: Date,
         note: String
     ) {
+        let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
         let record = TransactionRecord(
             type: type,
             amount: amount,
             categoryId: categoryId,
             budgetContributionRatio: type == .income ? budgetContributionRatio : nil,
             date: date,
-            note: note.trimmingCharacters(in: .whitespacesAndNewlines)
+            note: trimmedNote
         )
         transactions.append(record)
         transactions.sort { $0.date > $1.date }
         saveJSON(transactions, to: transactionsURL)
+        recordNoteHistory(text: trimmedNote, type: type, categoryId: categoryId)
     }
 
     func updateTransaction(_ updated: TransactionRecord) {
         guard let index = transactions.firstIndex(where: { $0.id == updated.id }) else { return }
-        transactions[index] = updated
+        var normalized = updated
+        normalized.note = updated.note.trimmingCharacters(in: .whitespacesAndNewlines)
+        transactions[index] = normalized
         transactions.sort { $0.date > $1.date }
         saveJSON(transactions, to: transactionsURL)
+        recordNoteHistory(text: normalized.note, type: normalized.type, categoryId: normalized.categoryId)
     }
 
     func deleteTransaction(_ record: TransactionRecord) {
         transactions.removeAll { $0.id == record.id }
         saveJSON(transactions, to: transactionsURL)
+    }
+
+    // MARK: - Note History Operations
+
+    func recordNoteHistory(text: String, type: TransactionType, categoryId: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        if let index = noteHistory.firstIndex(where: {
+            $0.type == type && $0.categoryId == categoryId && $0.text == trimmed
+        }) {
+            noteHistory[index].useCount += 1
+            noteHistory[index].lastUsedAt = Date()
+        } else {
+            noteHistory.append(NoteHistoryItem(
+                text: trimmed,
+                type: type,
+                categoryId: categoryId,
+                useCount: 1,
+                lastUsedAt: Date()
+            ))
+        }
+        saveJSON(noteHistory, to: noteHistoryURL)
+    }
+
+    func suggestedNotes(
+        for type: TransactionType,
+        categoryId: String,
+        query: String,
+        limit: Int = 12
+    ) -> [NoteHistoryItem] {
+        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let typeFiltered = noteHistory.filter { item in
+            guard item.type == type else { return false }
+            if trimmedQuery.isEmpty { return true }
+            return item.text.localizedCaseInsensitiveContains(trimmedQuery)
+        }
+
+        let sorted = typeFiltered.sorted { lhs, rhs in
+            let lhsMatchesCat = (lhs.categoryId == categoryId)
+            let rhsMatchesCat = (rhs.categoryId == categoryId)
+            if lhsMatchesCat != rhsMatchesCat {
+                return lhsMatchesCat
+            }
+            if lhs.lastUsedAt != rhs.lastUsedAt {
+                return lhs.lastUsedAt > rhs.lastUsedAt
+            }
+            return lhs.useCount > rhs.useCount
+        }
+
+        var seenTexts = Set<String>()
+        var result: [NoteHistoryItem] = []
+        for item in sorted {
+            if !seenTexts.contains(item.text) {
+                seenTexts.insert(item.text)
+                result.append(item)
+                if result.count >= limit { break }
+            }
+        }
+        return result
+    }
+
+    func deleteNoteHistory(_ item: NoteHistoryItem) {
+        noteHistory.removeAll { $0.id == item.id }
+        saveJSON(noteHistory, to: noteHistoryURL)
+    }
+
+    func clearNoteHistory() {
+        noteHistory.removeAll()
+        saveJSON(noteHistory, to: noteHistoryURL)
     }
 
     // MARK: - Budget Operations

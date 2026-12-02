@@ -13,6 +13,7 @@ struct SettingsView: View {
     @State private var showingSavedBanner = false
     @State private var exportFileURL: URL?
     @State private var showingShareSheet = false
+    @State private var showingClearNoteAlert = false
 
     private let availableIcons = [
         "tag.fill", "cup.and.saucer.fill", "car.fill", "gift.fill",
@@ -199,7 +200,7 @@ struct SettingsView: View {
                     .padding(.vertical, 4)
                 }
 
-                Section("数据导出") {
+                Section("数据导出与清理") {
                     Button {
                         if let csvURL = store.exportCSV() {
                             exportFileURL = csvURL
@@ -208,9 +209,26 @@ struct SettingsView: View {
                     } label: {
                         Label("导出全部账单为 CSV", systemImage: "square.and.arrow.up")
                     }
+
+                    if !store.noteHistory.isEmpty {
+                        Button(role: .destructive) {
+                            showingClearNoteAlert = true
+                        } label: {
+                            Label("清空历史备注 (\(store.noteHistory.count))", systemImage: "trash")
+                        }
+                    }
                 }
             }
             .navigationTitle("设置")
+            .alert("清空历史备注？", isPresented: $showingClearNoteAlert) {
+                Button("取消", role: .cancel) {}
+                Button("清空", role: .destructive) {
+                    store.clearNoteHistory()
+                    showSavedFeedback()
+                }
+            } message: {
+                Text("仅清除记账时的备注联想记录，不会影响已保存的账单。")
+            }
             .onAppear {
                 syncFields()
             }
